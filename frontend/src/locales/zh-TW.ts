@@ -56,7 +56,7 @@ export const zhTW = {
   passwordResetUnavailable:'目前無法使用密碼重設。', // NOSONAR - localized UI copy, not a credential.
   
   allowPasswordRegistration:'允許 Email／密碼註冊', // NOSONAR - localized UI copy, not a credential.
-  allowOidcRegistration:'允許 OIDC 新帳號建立',captcha:'反機器人驗證',captchaProvider:'CAPTCHA 供應商',captchaSiteKey:'Site key',captchaSecret:'Secret key',captchaConfigured:'已設定密鑰',captchaNotConfigured:'尚未設定密鑰',captchaFlows:'各流程驗證設定',captchaFlowsHelp:'選擇哪些登入相關流程需要反機器人驗證、何時載入驗證元件，以及採用隱藏式還是互動式。',captchaFlowRegister:'註冊',
+  allowOidcRegistration:'允許 OIDC 新帳號建立',captcha:'反機器人驗證',captchaProvider:'CAPTCHA 供應商',captchaSiteKey:'Site key',captchaSecret:'Secret key',captchaConfigured:'已設定密鑰',captchaNotConfigured:'尚未設定密鑰',captchaFlows:'各流程驗證設定',captchaFlowsHelp:'選擇哪些登入相關流程需要反機器人驗證、何時載入驗證元件，以及採用隱藏式還是互動式。',captchaFlowRegister:'註冊', // NOSONAR - localized UI copy, not a credential.
   captchaFlowPasswordReset:'密碼重設請求', // NOSONAR - localized UI copy, not a credential.
   captchaFlowOtpRequest:'Email OTP 登入請求',captchaFlowLogin:'密碼登入',captchaTrigger:'載入時機',captchaTriggerLoad:'表單出現時立即載入',captchaTriggerSubmit:'僅於送出時觸發',captchaMode:'顯示模式',captchaModeInteractive:'互動式',captchaModeInvisible:'隱藏式',
   auditSearch:'搜尋稽核日誌',auditSearchPlaceholder:'依據操作、資源或操作者搜尋',auditAction:'操作',auditResource:'資源',auditOutcome:'結果',auditFrom:'起始日期',auditTo:'結束日期',allAuditValues:'全部',applyFilters:'套用篩選',clearFilters:'清除篩選',previousPage:'上一頁',nextPage:'下一頁',auditResults:'共 {count} 筆紀錄',pagination:'分頁',pageSize:'每頁筆數',pageSizeCount:'{count} 筆/頁',pwaUpdateAvailable:'有新版本可用。',pwaOfflineReady:'SubFlow 已可離線使用。',pwaReload:'重新整理',

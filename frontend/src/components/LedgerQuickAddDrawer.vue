@@ -192,6 +192,7 @@ watch(() => form.billingCycle, cycle => {
   if (cycle === 'every_n_hours' && form.date.length === 10) { form.date = `${form.date}T00:00`; dateTouched.value = true }
   if (cycle !== 'every_n_hours' && form.date.length > 10) { form.date = form.date.slice(0, 10); dateTouched.value = true }
 })
+const fieldId = useId()
 </script>
 
 <template>
@@ -231,8 +232,8 @@ watch(() => form.billingCycle, cycle => {
         <BaseCombobox v-model="form.splitMode" :options="splitOptions" :label="tr('splitMode')" :allow-create="false" />
         <fieldset class="split-editor">
           <legend>{{ tr('participants') }}</legend>
-          <label v-for="member in members" :key="member.userId" class="split-member">
-            <input v-model="form.participants[member.userId]" type="checkbox">
+          <label :for="`${fieldId}-1-${member.userId}`" v-for="member in members" :key="member.userId" class="split-member">
+            <input :id="`${fieldId}-1-${member.userId}`" v-model="form.participants[member.userId]" type="checkbox">
             <span>{{ member.user?.name || member.user?.email || member.userId }}</span>
             <input v-if="form.participants[member.userId] && form.splitMode !== 'equal'" v-model="form.values[member.userId]" type="number" min="0" :step="form.splitMode==='percentage' ? '0.01' : amountStep(form.currency)" :aria-label="member.user?.name || member.userId">
           </label>
@@ -248,7 +249,7 @@ watch(() => form.billingCycle, cycle => {
           <BaseCombobox v-model="form.status" :options="[{value:'active',label:tr('active')},{value:'paused',label:tr('paused')},{value:'cancelled',label:tr('cancelled')}]" :label="tr('status')" :allow-create="false" />
         </div>
       </section>      <section class="ledger-form-section">
-        <label class="ledger-field"><span>{{ tr('notes') }}</span><textarea v-model="form.notes" rows="3" :placeholder="tr('notes')"></textarea></label>
+        <label :for="`${fieldId}-2`" class="ledger-field"><span>{{ tr('notes') }}</span><textarea :id="`${fieldId}-2`" v-model="form.notes" rows="3" :placeholder="tr('notes')"></textarea></label>
       </section>
       <div class="form-actions ledger-form-actions">
         <button type="button" class="ghost" @click="emit('close')">{{ tr('cancel') }}</button>

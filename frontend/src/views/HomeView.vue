@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, useId } from 'vue'
 import { RouterLink } from 'vue-router'
 import { ApiClient } from '../api/client'
 import type { HomeDashboard, SettlementReview } from '../api/types'
@@ -111,6 +111,7 @@ function totals(item: {incomeReceivedMinor:number;expensePaidMinor:number;settle
 }
 
 onMounted(() => void load())
+const fieldId = useId()
 </script>
 
 <template>
@@ -153,11 +154,11 @@ onMounted(() => void load())
               <button v-if="review.submittedBy===auth.record?.id" class="ghost" type="button" :disabled="busy" @click="withdraw(review)">{{ tr('withdrawRequest') }}</button>
             </div>
             <form v-if="rejectingId===review.id" class="home-reject-form" @submit.prevent="respond(review,'reject')">
-              <label>{{ tr('rejectionReason') }}<textarea v-model="rejectionReason" rows="2" required maxlength="1000"></textarea></label>
+              <label :for="`${fieldId}-1-${review.id}`">{{ tr('rejectionReason') }}<textarea :id="`${fieldId}-1-${review.id}`" v-model="rejectionReason" rows="2" required maxlength="1000"></textarea></label>
               <div class="form-actions"><button class="ghost" type="button" @click="rejectingId='';rejectionReason=''">{{ tr('cancel') }}</button><button class="primary" type="submit" :disabled="busy||!rejectionReason.trim()">{{ tr('settlementReject') }}</button></div>
             </form>
             <form v-if="approvingId===review.id" class="home-reject-form" @submit.prevent="respond(review,'accept')">
-              <label>{{ tr('managerApprovalReason') }}<textarea v-model="approvalReason" rows="2" required maxlength="1000"></textarea></label>
+              <label :for="`${fieldId}-2-${review.id}`">{{ tr('managerApprovalReason') }}<textarea :id="`${fieldId}-2-${review.id}`" v-model="approvalReason" rows="2" required maxlength="1000"></textarea></label>
               <div class="form-actions"><button class="ghost" type="button" @click="approvingId='';approvalReason=''">{{ tr('cancel') }}</button><button class="primary" type="submit" :disabled="busy||!approvalReason.trim()">{{ tr('settlementApprove') }}</button></div>
             </form>
           </article>
@@ -167,7 +168,7 @@ onMounted(() => void load())
       </section>
 
       <section class="home-section" aria-labelledby="home-upcoming-title">
-        <div class="home-section-heading"><div><p class="eyebrow">{{ tr('homePlanAhead') }}</p><h2 id="home-upcoming-title">{{ tr('homeUpcoming') }}</h2></div><label class="home-range-select"><span>{{ tr('period') }}</span><select v-model.number="upcomingDays"><option :value="7">{{ tr('nextSevenDays') }}</option><option :value="30">{{ tr('nextThirtyDays') }}</option></select></label></div>
+        <div class="home-section-heading"><div><p class="eyebrow">{{ tr('homePlanAhead') }}</p><h2 id="home-upcoming-title">{{ tr('homeUpcoming') }}</h2></div><label :for="`${fieldId}-3`" class="home-range-select"><span>{{ tr('period') }}</span><select :id="`${fieldId}-3`" v-model.number="upcomingDays"><option :value="7">{{ tr('nextSevenDays') }}</option><option :value="30">{{ tr('nextThirtyDays') }}</option></select></label></div>
         <div v-if="visibleUpcoming.length" class="card home-upcoming-list"><article v-for="item in visibleUpcoming" :key="item.id" class="home-upcoming-item"><span class="upcoming-dot" aria-hidden="true"></span><span class="home-upcoming-copy"><strong>{{ item.name }}</strong><small>{{ tr(item.kind==='income'?'homeExpectedIncome':'homeExpectedOutflow') }} / {{ formatDate(item.nextBilling,{dateStyle:'medium',timeZone:item.timezone}) }}<template v-if="item.groupId"> · {{ data.groups.find(g=>g.groupId===item.groupId)?.groupName }}</template></small></span><MoneyValue :amount="item.amountMinor" :currency="item.currency"/></article></div>
         <div v-else class="card home-empty"><EmptyState :title="tr('homeNoUpcoming')" :description="tr('homeNoUpcomingDesc')"/></div>
       </section>

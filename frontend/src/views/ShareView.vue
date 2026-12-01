@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, ref, useId } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { pb } from '../pocketbase'
 import SharePagination from '../components/SharePagination.vue'
@@ -188,6 +188,7 @@ function goHome() {
 }
 onMounted(load)
 onUnmounted(() => { if (filterTimer) clearTimeout(filterTimer) })
+const fieldId = useId()
 </script>
 
 <template>
@@ -195,7 +196,7 @@ onUnmounted(() => { if (filterTimer) clearTimeout(filterTimer) })
     <div class="shared-backdrop" aria-hidden="true"></div>
     <section v-if="loading && !page" class="share-state card"><div class="state-orbit" aria-hidden="true"></div><Logo variant="mark" size="md" /><h1>{{ tr('sharePublicLoading') }}</h1></section>
     <section v-else-if="error" class="share-state card error-state"><div class="state-mark"><ShareIcon name="alert" :size="24" /></div><Logo variant="mark" size="sm" /><h1>{{ tr('sharePublicUnavailable') }}</h1><p>{{ tr('sharePublicUnavailableDesc') }}</p><button class="primary" type="button" @click="load">{{ tr('sharePublicRetry') }}</button></section>
-    <section v-else-if="page?.requiresPassword" class="unlock-card card"><div class="lock-mark"><ShareIcon name="lock" :size="24" /></div><p class="eyebrow">{{ tr('sharePublicLedger') }}</p><h1>{{ tr('sharePublicProtected') }}</h1><p>{{ tr('sharePublicProtectedDesc') }}</p><form @submit.prevent="unlock"><label><span>{{ tr('password') }}</span><input v-model="password" type="password" required autocomplete="current-password" :aria-invalid="!!unlockError"></label><p v-if="unlockError" class="form-error" role="alert">{{ unlockError }}</p><button class="primary" :disabled="loading" type="submit">{{ tr('sharePublicOpen') }}</button></form></section>
+    <section v-else-if="page?.requiresPassword" class="unlock-card card"><div class="lock-mark"><ShareIcon name="lock" :size="24" /></div><p class="eyebrow">{{ tr('sharePublicLedger') }}</p><h1>{{ tr('sharePublicProtected') }}</h1><p>{{ tr('sharePublicProtectedDesc') }}</p><form @submit.prevent="unlock"><label :for="`${fieldId}-1`"><span>{{ tr('password') }}</span><input :id="`${fieldId}-1`" v-model="password" type="password" required autocomplete="current-password" :aria-invalid="!!unlockError"></label><p v-if="unlockError" class="form-error" role="alert">{{ unlockError }}</p><button class="primary" :disabled="loading" type="submit">{{ tr('sharePublicOpen') }}</button></form></section>
 
     <template v-else-if="page">
       <header class="share-hero"><button class="share-brand share-brand-button" type="button" :aria-label="tr('shareHome')" @click="goHome"><Logo variant="lockup" size="sm" /></button><div class="hero-content"><p class="eyebrow">{{ tr('sharePublicLedger') }}</p><h1>{{ page.name }}</h1><div class="hero-meta"><span>{{ rangeLabel(page.rangeLabel) }}</span><span>{{ tr('sharePublicReadOnly') }}</span></div></div><div class="hero-seal"><ShareIcon name="arrow-up-right" :size="22" /></div></header>

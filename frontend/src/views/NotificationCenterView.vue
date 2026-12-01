@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch, useId } from 'vue'
 import { useNotificationsStore, type NotificationFilter } from '../stores/notifications'
 import { useWorkspaceStore } from '../stores/workspace'
 import { useI18n, type TranslationKey } from '../i18n'
@@ -53,6 +53,7 @@ watch([notifications.filter, notifications.category], () => { void reload(1) })
 onMounted(async () => {
   await Promise.all([workspace.loadInvitationInbox().catch(()=>{}), notifications.loadPreferences(), reload(1)])
 })
+const fieldId = useId()
 </script>
 
 <template>
@@ -64,7 +65,7 @@ onMounted(async () => {
 
     <div class="notification-filters" role="group" :aria-label="tr('notificationStatus')">
       <button v-for="item in filters" :key="item.value" type="button" class="filter-chip" :aria-pressed="notifications.filter===item.value" @click="notifications.filter=item.value">{{ tr(item.label) }}</button>
-      <label class="category-filter"><span>{{ tr('notificationCategory') }}</span><select v-model="notifications.category"><option value="">{{ tr('notificationAll') }}</option><option value="task">{{ tr('notificationTask') }}</option><option value="exception">{{ tr('notificationException') }}</option><option value="security">{{ tr('notificationSecurity') }}</option></select></label>
+      <label :for="`${fieldId}-1`" class="category-filter"><span>{{ tr('notificationCategory') }}</span><select :id="`${fieldId}-1`" v-model="notifications.category"><option value="">{{ tr('notificationAll') }}</option><option value="task">{{ tr('notificationTask') }}</option><option value="exception">{{ tr('notificationException') }}</option><option value="security">{{ tr('notificationSecurity') }}</option></select></label>
     </div>
 
     <section class="card preference-panel" aria-labelledby="notification-preferences-title">
@@ -76,9 +77,9 @@ onMounted(async () => {
           <table class="preference-table">
             <thead><tr><th scope="col">{{ tr('notificationCategory') }}</th><th scope="col">{{ tr('notificationToast') }}</th><th scope="col">{{ tr('notificationEmail') }}</th></tr></thead>
             <tbody>
-              <tr><th scope="row">{{ tr('notificationTask') }}</th><td><label><span class="preference-cell-label" aria-hidden="true">{{ tr('notificationToastShort') }}</span><input v-model="notifications.preferences.tasksToast" type="checkbox" :aria-label="`${tr('notificationTask')} — ${tr('notificationToast')}`"></label></td><td><label><span class="preference-cell-label" aria-hidden="true">{{ tr('notificationEmailShort') }}</span><input v-model="notifications.preferences.tasksEmail" type="checkbox" :aria-label="`${tr('notificationTask')} — ${tr('notificationEmail')}`"></label></td></tr>
-              <tr><th scope="row">{{ tr('notificationException') }}</th><td><label><span class="preference-cell-label" aria-hidden="true">{{ tr('notificationToastShort') }}</span><input v-model="notifications.preferences.exceptionsToast" type="checkbox" :aria-label="`${tr('notificationException')} — ${tr('notificationToast')}`"></label></td><td><label><span class="preference-cell-label" aria-hidden="true">{{ tr('notificationEmailShort') }}</span><input v-model="notifications.preferences.exceptionsEmail" type="checkbox" :aria-label="`${tr('notificationException')} — ${tr('notificationEmail')}`"></label></td></tr>
-              <tr><th scope="row">{{ tr('notificationSecurity') }}</th><td><label><span class="preference-cell-label" aria-hidden="true">{{ tr('notificationToastShort') }}</span><input checked disabled type="checkbox" :aria-label="`${tr('notificationSecurity')} — ${tr('notificationToast')}`" aria-describedby="notification-security-note"></label></td><td><label><span class="preference-cell-label" aria-hidden="true">{{ tr('notificationEmailShort') }}</span><input checked disabled type="checkbox" :aria-label="`${tr('notificationSecurity')} — ${tr('notificationEmail')}`" aria-describedby="notification-security-note"></label></td></tr>
+              <tr><th scope="row">{{ tr('notificationTask') }}</th><td><label :for="`${fieldId}-2`"><span class="preference-cell-label" aria-hidden="true">{{ tr('notificationToastShort') }}</span><input :id="`${fieldId}-2`" v-model="notifications.preferences.tasksToast" type="checkbox" :aria-label="`${tr('notificationTask')} — ${tr('notificationToast')}`"></label></td><td><label :for="`${fieldId}-3`"><span class="preference-cell-label" aria-hidden="true">{{ tr('notificationEmailShort') }}</span><input :id="`${fieldId}-3`" v-model="notifications.preferences.tasksEmail" type="checkbox" :aria-label="`${tr('notificationTask')} — ${tr('notificationEmail')}`"></label></td></tr>
+              <tr><th scope="row">{{ tr('notificationException') }}</th><td><label :for="`${fieldId}-4`"><span class="preference-cell-label" aria-hidden="true">{{ tr('notificationToastShort') }}</span><input :id="`${fieldId}-4`" v-model="notifications.preferences.exceptionsToast" type="checkbox" :aria-label="`${tr('notificationException')} — ${tr('notificationToast')}`"></label></td><td><label :for="`${fieldId}-5`"><span class="preference-cell-label" aria-hidden="true">{{ tr('notificationEmailShort') }}</span><input :id="`${fieldId}-5`" v-model="notifications.preferences.exceptionsEmail" type="checkbox" :aria-label="`${tr('notificationException')} — ${tr('notificationEmail')}`"></label></td></tr>
+              <tr><th scope="row">{{ tr('notificationSecurity') }}</th><td><label :for="`${fieldId}-6`"><span class="preference-cell-label" aria-hidden="true">{{ tr('notificationToastShort') }}</span><input :id="`${fieldId}-6`" checked disabled type="checkbox" :aria-label="`${tr('notificationSecurity')} — ${tr('notificationToast')}`" aria-describedby="notification-security-note"></label></td><td><label :for="`${fieldId}-7`"><span class="preference-cell-label" aria-hidden="true">{{ tr('notificationEmailShort') }}</span><input :id="`${fieldId}-7`" checked disabled type="checkbox" :aria-label="`${tr('notificationSecurity')} — ${tr('notificationEmail')}`" aria-describedby="notification-security-note"></label></td></tr>
             </tbody>
           </table>
         </div>

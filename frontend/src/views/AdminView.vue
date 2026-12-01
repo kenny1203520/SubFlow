@@ -287,6 +287,7 @@ function resetAuditFilters() { void router.replace({ query:{} }) }
 function setAuditPage(page:number) { void router.replace({ query:auditQuery(page) }) }
 function setAuditPageSize(value:number) { void router.replace({ query:auditQuery(1, value) }) }
 watch(() => route.fullPath, () => { Object.assign(auditFilters, readAuditFilters()); void load(); void nextTick(revealCurrentSection) }, { immediate:true })
+const fieldId = useId()
 </script>
 
 <template>
@@ -326,16 +327,16 @@ watch(() => route.fullPath, () => { Object.assign(auditFilters, readAuditFilters
       <BaseInput v-model="settings.siteName" :label="tr('applicationName')" :help="tr('applicationNameHelp')" required :maxlength="255" />
       <div class="semantic-field"><span>{{ tr('timezone') }}</span><TimezoneSelect v-model="settings.defaultTimezone"  :id="a11yId + '-field-1'" :label="tr('timezone')"/></div>
       <div class="semantic-field"><span>{{ tr('currency') }}</span><CurrencySelect v-model="settings.defaultCurrency" :currencies="workspace.currencies"  :id="a11yId + '-field-2'" :label="tr('currency')"/></div>
-      <fieldset class="settings-section"><legend>{{tr('attachments')}}</legend><p class="field-help">{{tr('attachmentSystemLimitsHelp')}}</p><div class="form-row"><label>{{tr('attachmentDefaultSizeMiB')}}<input type="number" min="1" step="1" :value="Math.round(settings.attachmentDefaultMaxSize/1048576)" @input="updateAttachmentMiB('attachmentDefaultMaxSize',$event)"></label><label>{{tr('attachmentDefaultCount')}}<input v-model.number="settings.attachmentDefaultMaxCount" type="number" min="1" step="1"></label></div><div class="form-row"><label>{{tr('attachmentMaximumSizeMiB')}}<input type="number" min="1" step="1" :value="Math.round(settings.attachmentLimitMaxSize/1048576)" @input="updateAttachmentMiB('attachmentLimitMaxSize',$event)"></label><label>{{tr('attachmentMaximumCount')}}<input v-model.number="settings.attachmentLimitMaxCount" type="number" min="1" step="1"></label></div></fieldset>
+      <fieldset class="settings-section"><legend>{{tr('attachments')}}</legend><p class="field-help">{{tr('attachmentSystemLimitsHelp')}}</p><div class="form-row"><label :for="`${fieldId}-1`">{{tr('attachmentDefaultSizeMiB')}}<input :id="`${fieldId}-1`" type="number" min="1" step="1" :value="Math.round(settings.attachmentDefaultMaxSize/1048576)" @input="updateAttachmentMiB('attachmentDefaultMaxSize',$event)"></label><label :for="`${fieldId}-2`">{{tr('attachmentDefaultCount')}}<input :id="`${fieldId}-2`" v-model.number="settings.attachmentDefaultMaxCount" type="number" min="1" step="1"></label></div><div class="form-row"><label :for="`${fieldId}-3`">{{tr('attachmentMaximumSizeMiB')}}<input :id="`${fieldId}-3`" type="number" min="1" step="1" :value="Math.round(settings.attachmentLimitMaxSize/1048576)" @input="updateAttachmentMiB('attachmentLimitMaxSize',$event)"></label><label :for="`${fieldId}-4`">{{tr('attachmentMaximumCount')}}<input :id="`${fieldId}-4`" v-model.number="settings.attachmentLimitMaxCount" type="number" min="1" step="1"></label></div></fieldset>
       <fieldset class="settings-section"><legend>{{ tr('loginSecurity') }}</legend>
-        <label class="check"><input v-model="settings.allowPasswordRegistration" type="checkbox"><span>{{ tr('allowPasswordRegistration') }}</span></label>
-        <label class="check"><input v-model="settings.allowPasswordReset" type="checkbox"><span>{{ tr('allowCredentialReset') }}</span></label>
+        <label :for="`${fieldId}-5`" class="check"><input :id="`${fieldId}-5`" v-model="settings.allowPasswordRegistration" type="checkbox"><span>{{ tr('allowPasswordRegistration') }}</span></label>
+        <label :for="`${fieldId}-6`" class="check"><input :id="`${fieldId}-6`" v-model="settings.allowPasswordReset" type="checkbox"><span>{{ tr('allowCredentialReset') }}</span></label>
         <p class="field-help">{{ tr('allowPasswordResetHelp') }}</p>
         <p class="field-help" role="status">{{ settings.passwordResetAvailable ? tr('resetAvailable') : tr('passwordResetNeedsConfiguration') }} <a :href="pbAdminUrl" target="_blank" rel="noopener">{{ tr('openPocketBase') }}</a></p>
-        <label class="check"><input v-model="settings.allowOidcRegistration" type="checkbox"><span>{{ tr('allowOidcRegistration') }}</span></label>
+        <label :for="`${fieldId}-7`" class="check"><input :id="`${fieldId}-7`" v-model="settings.allowOidcRegistration" type="checkbox"><span>{{ tr('allowOidcRegistration') }}</span></label>
       </fieldset>
       <fieldset class="settings-section"><legend>{{ tr('captcha') }}</legend>
-        <label class="check"><input v-model="settings.captchaEnabled" type="checkbox"><span>{{ tr('captchaEnabled') }}</span></label>
+        <label :for="`${fieldId}-8`" class="check"><input :id="`${fieldId}-8`" v-model="settings.captchaEnabled" type="checkbox"><span>{{ tr('captchaEnabled') }}</span></label>
         <BaseCombobox :model-value="settings.captchaProvider" :label="tr('captchaProvider')" :options="captchaProviderKeys.map(value=>({value,label:value==='recaptcha'?'Google reCAPTCHA':value==='turnstile'?'Cloudflare Turnstile':value==='hcaptcha'?'hCaptcha':value==='altcha_community'?'ALTCHA Community':'ALTCHA Sentinel'}))" @update:model-value="selectCaptchaProvider" />
         <BaseInput v-if="settings.captchaProvider&&settings.captchaProvider!=='altcha_community'&&settings.captchaProvider!=='altcha_sentinel'" v-model="settings.captchaSiteKey" :label="tr('captchaSiteKey')" />
         <BaseInput v-if="settings.captchaProvider==='altcha_sentinel'" v-model="settings.captchaChallengeUrl" :label="tr('captchaChallengeUrl')" :help="tr('captchaChallengeUrlHelp')" />
@@ -350,7 +351,7 @@ watch(() => route.fullPath, () => { Object.assign(auditFilters, readAuditFilters
         <div class="captcha-flow-table">
           <div class="captcha-flow-head"><span></span><span>{{ tr('captchaTrigger') }}</span><span>{{ tr('captchaMode') }}</span></div>
           <div v-for="flowKey in captchaFlowKeys" :key="flowKey" class="captcha-flow-row" :class="{ disabled: !settings.captchaFlows[flowKey].enabled }">
-            <label class="check"><input v-model="settings.captchaFlows[flowKey].enabled" type="checkbox"><span>{{ captchaFlowLabel(flowKey) }}</span></label>
+            <label :for="`${fieldId}-9-${flowKey}`" class="check"><input :id="`${fieldId}-9-${flowKey}`" v-model="settings.captchaFlows[flowKey].enabled" type="checkbox"><span>{{ captchaFlowLabel(flowKey) }}</span></label>
             <BaseCombobox v-if="settings.captchaFlows[flowKey].enabled" v-model="settings.captchaFlows[flowKey].trigger" :label="tr('captchaTrigger')" :options="captchaTriggerOptions" :allow-create="false" hide-label />
             <span v-else class="captcha-flow-placeholder">—</span>
             <BaseCombobox v-if="settings.captchaFlows[flowKey].enabled" v-model="settings.captchaFlows[flowKey].mode" :label="tr('captchaMode')" :options="captchaModeOptions" :allow-create="false" hide-label />
@@ -443,8 +444,8 @@ watch(() => route.fullPath, () => { Object.assign(auditFilters, readAuditFilters
         </section>
         <fieldset class="permission-options form-section">
           <legend>{{ tr('permissions') }}</legend>
-          <label v-for="permission in allPermissions" :key="permission" class="check permission-option">
-            <input v-model="editRole.permissions" type="checkbox" :value="permission">
+          <label :for="`${fieldId}-10-${permission}`" v-for="permission in allPermissions" :key="permission" class="check permission-option">
+            <input :id="`${fieldId}-10-${permission}`" v-model="editRole.permissions" type="checkbox" :value="permission">
             <span><strong>{{ permissionInfo(permission).title }}</strong><small>{{ permissionInfo(permission).description }}</small></span>
           </label>
         </fieldset>
