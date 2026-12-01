@@ -26,7 +26,6 @@
   min-inline-size: 0;
 }
 
-.profile-layout,
 .form-card {
   min-inline-size: 0;
   grid-template-columns: minmax(0, 1fr);
