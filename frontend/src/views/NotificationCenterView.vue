@@ -2,14 +2,14 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import { useNotificationsStore, type NotificationFilter } from '../stores/notifications'
 import { useWorkspaceStore } from '../stores/workspace'
-import { useI18n } from '../i18n'
+import { useI18n, type TranslationKey } from '../i18n'
 import NotificationItem from '../components/notifications/NotificationItem.vue'
 
 const notifications = useNotificationsStore()
 const workspace = useWorkspaceStore()
-const { tr, formatDate } = useI18n()
+const { tr, trMaybe, formatDate } = useI18n()
 const preferencesOpen = ref(false)
-const filters: { value:NotificationFilter; label:string }[] = [
+const filters: { value:NotificationFilter; label:TranslationKey }[] = [
   { value:'all', label:'notificationAll' }, { value:'unread', label:'notificationUnread' },
   { value:'pending', label:'notificationPending' }, { value:'resolved', label:'notificationResolved' },
 ]
@@ -27,13 +27,13 @@ function title(type:string, outcome?:string) {
   if (outcome === 'revoked') return tr('notificationRevoked')
   if (outcome === 'expired') return tr('notificationExpired')
   if (type === 'group_invitation') return tr('pendingInvitations')
-  return tr(type)
+  return trMaybe(type)
 }
 function statusLabel(status:string) {
   return status === 'pending' ? tr('notificationPending') : status === 'invalid' ? tr('notificationExpired') : tr('notificationResolved')
 }
 function categoryLabel(category:string) {
-  return tr(`notification${category[0].toUpperCase()}${category.slice(1)}`)
+  return trMaybe(`notification${category[0].toUpperCase()}${category.slice(1)}`)
 }
 function sourcePath(type:string, groupId?:string) {
   if (type === 'subscription_post_failed' || type === 'recurring_income_post_failed') return groupId ? `/groups/${groupId}/${type==='subscription_post_failed'?'subscriptions':'incomes'}` : `/personal/${type==='subscription_post_failed'?'subscriptions':'incomes'}`

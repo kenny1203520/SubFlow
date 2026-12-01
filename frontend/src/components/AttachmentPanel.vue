@@ -3,7 +3,7 @@ import { nextTick, onBeforeUnmount, ref, useId, watch } from 'vue'
 import { ApiClient, ApiError } from '../api/client'
 import type { Attachment, AttachmentPage } from '../api/types'
 import { useAuthStore } from '../stores/auth'
-import { useI18n } from '../i18n'
+import { useI18n, type TranslationKey } from '../i18n'
 import { canPreviewAttachment } from '../utils/attachmentPreview'
 import AttachmentDropzone from './AttachmentDropzone.vue'
 import AttachmentPreviewContent from './AttachmentPreviewContent.vue'
@@ -24,7 +24,7 @@ async function load(){if(!props.targetId||!props.online)return;loading.value=tru
 function selectFiles(files:File[]){if(files.length)void upload(files)}
 function uploadMessage(reason:unknown){
   const code=reason instanceof ApiError?reason.code:''
-  const keys:Record<string,string>={forbidden:'attachmentPermissionDenied',unauthorized:'attachmentSessionExpired',attachment_format:'attachmentFormatInvalid',attachment_size:'attachmentSizeLimit',attachment_count:'attachmentCountLimit',attachment_storage:'attachmentStorageFailed',audit_unavailable:'attachmentAuditUnavailable',network_error:'attachmentNetworkFailed',not_found:'attachmentTargetUnavailable',conflict:'attachmentConflict',invalid_request:'attachmentInvalidRequest'}
+  const keys:Record<string,TranslationKey>={forbidden:'attachmentPermissionDenied',unauthorized:'attachmentSessionExpired',attachment_format:'attachmentFormatInvalid',attachment_size:'attachmentSizeLimit',attachment_count:'attachmentCountLimit',attachment_storage:'attachmentStorageFailed',audit_unavailable:'attachmentAuditUnavailable',network_error:'attachmentNetworkFailed',not_found:'attachmentTargetUnavailable',conflict:'attachmentConflict',invalid_request:'attachmentInvalidRequest'}
   return tr(keys[code]||'attachmentUploadFailed')
 }
 async function upload(files:File[]){
@@ -62,7 +62,7 @@ async function saveRename(){
     items.value=items.value.map(item=>item.id===id?response.data:item)
     renamedName.value=response.data.fileName;renameId.value='';renameBusy.value=false
     await focusRenameButton(id)
-  }catch(reason){renameError.value=reason instanceof ApiError?tr(({forbidden:'attachmentPermissionDenied',attachment_name:'attachmentNameInvalid',audit_unavailable:'attachmentAuditUnavailable',unauthorized:'attachmentSessionExpired',network_error:'attachmentNetworkFailed'} as Record<string,string>)[reason.code]||'attachmentRenameFailed'):tr('attachmentRenameFailed')}
+  }catch(reason){renameError.value=reason instanceof ApiError?tr(({forbidden:'attachmentPermissionDenied',attachment_name:'attachmentNameInvalid',audit_unavailable:'attachmentAuditUnavailable',unauthorized:'attachmentSessionExpired',network_error:'attachmentNetworkFailed'} as Record<string,TranslationKey>)[reason.code]||'attachmentRenameFailed'):tr('attachmentRenameFailed')}
   finally{renameBusy.value=false}
 }
 async function remove(item:Attachment){if(!access.value.canDelete||!props.online||!window.confirm(tr('attachmentDeleteConfirm',{name:item.fileName})))return;try{await api.delete('/attachments/'+item.id);await load()}catch{error.value=tr('attachmentDeleteFailed')}}

@@ -25,7 +25,7 @@ const a11yId = useId()
 const auth = useAuthStore()
 const workspace = useWorkspaceStore()
 const route = useRoute(), router = useRouter()
-const { tr, locale } = useI18n()
+const { tr, trMaybe, locale } = useI18n()
 const api = new ApiClient(() => auth.token, auth.logout)
 const roles = ref<AccessRole[]>([])
 const users = ref<User[]>([])
@@ -66,7 +66,7 @@ const defaultCaptchaFlow = (): CaptchaFlowConfig => ({ enabled: false, trigger: 
 const settings = ref({ initialized: true, siteName: 'SubFlow', defaultTimezone: 'UTC', defaultCurrency: 'TWD', attachmentDefaultMaxSize:20*1048576,attachmentDefaultMaxCount:10,attachmentLimitMaxSize:20*1048576,attachmentLimitMaxCount:10, allowRegistration: true, allowPasswordRegistration: true, allowPasswordReset: false, passwordResetAvailable: false, allowOidcRegistration: true, captchaEnabled:false, captchaProvider: '', captchaProviders:{} as Record<string,CaptchaProviderSettings>, captchaSiteKey: '', captchaChallengeUrl: '', captchaVerifyUrl: '', captchaSecret: '', captchaConfigured: false, captchaFlows: { register: defaultCaptchaFlow(), passwordReset: defaultCaptchaFlow(), otpRequest: defaultCaptchaFlow(), login: defaultCaptchaFlow() } })
 function updateAttachmentMiB(field:'attachmentDefaultMaxSize'|'attachmentLimitMaxSize',event:Event){settings.value[field]=Math.round(Number((event.target as HTMLInputElement).value)*1048576)}
 const captchaFlowKeys = ['register', 'passwordReset', 'otpRequest', 'login'] as const
-const captchaFlowLabel = (key: typeof captchaFlowKeys[number]) => tr(`captchaFlow${key.charAt(0).toUpperCase()}${key.slice(1)}`)
+const captchaFlowLabel = (key: typeof captchaFlowKeys[number]) => trMaybe(`captchaFlow${key.charAt(0).toUpperCase()}${key.slice(1)}`)
 const captchaTriggerOptions = computed(() => [{ value: 'load', label: tr('captchaTriggerLoad') }, { value: 'submit', label: tr('captchaTriggerSubmit') }])
 const captchaModeOptions = computed(() => [{ value: 'interactive', label: tr('captchaModeInteractive') }, { value: 'invisible', label: tr('captchaModeInvisible') }])
 const editRole = ref<AccessRole | null>(null)

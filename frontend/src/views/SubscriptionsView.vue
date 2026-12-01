@@ -28,7 +28,7 @@ import { defaultPageSize } from '../pageSize'
 
 const a11yId = useId()
 
-const workspace = useWorkspaceStore(), auth = useAuthStore(), route = useRoute(), { tr, formatDate } = useI18n()
+const workspace = useWorkspaceStore(), auth = useAuthStore(), route = useRoute(), { tr, trMaybe, formatDate } = useI18n()
 function viewerTimezone() { return auth.record?.timezone || Intl.DateTimeFormat().resolvedOptions().timeZone || 'UTC' }
 // A bound temp member has already been superseded by the real account that
 // joined, so new records should use that real member instead — but keep
@@ -157,7 +157,7 @@ async function cancelStop(item: Subscription) { if(canWrite.value) await workspa
 async function remove() { if(!pendingDelete.value||!canDelete.value) return; const page = listMeta.value.page; await workspace.deleteSubscription(pendingDelete.value.id); await reloadCurrentPage(page); pendingDelete.value=undefined }
 function statusKey(item: Subscription) { return (item.lifecycleStatus||item.status) as 'active' }
 function cycleKey(item: Subscription): BillingCycle { return item.billingCycle }
-function cycleLabel(item: Subscription) { const key = cycleKey(item); return ['every_n_days','every_n_weeks','every_n_hours'].includes(key) ? tr(key === 'every_n_days' ? 'everyNDaysValue' : key === 'every_n_weeks' ? 'everyNWeeksValue' : 'everyNHoursValue',{count:item.billingInterval||1}) : tr(key) }
+function cycleLabel(item: Subscription) { const key = cycleKey(item); return ['every_n_days','every_n_weeks','every_n_hours'].includes(key) ? tr(key === 'every_n_days' ? 'everyNDaysValue' : key === 'every_n_weeks' ? 'everyNWeeksValue' : 'everyNHoursValue',{count:item.billingInterval||1}) : trMaybe(key) }
 function recordCategory(item: Subscription) { return `${categoryGlyph(item.categoryInfo)} ${categoryLabel(item.categoryInfo,item.category,tr)}` }
 function itemGroup(item: Subscription) { return workspace.groups.find(group => group.id === item.groupId) }
 function viewerDate(value: string) { return formatDate(value,{dateStyle:'medium',timeZone:viewerTimezone()}) }

@@ -10,7 +10,7 @@ import { useI18n } from '../i18n'
 
 const auth = useAuthStore()
 const api = new ApiClient(() => auth.token, () => auth.logout())
-const { tr, formatDate } = useI18n()
+const { tr, trMaybe, formatDate } = useI18n()
 const data = ref<HomeDashboard>()
 const error = ref('')
 const busy = ref(false)
@@ -92,7 +92,7 @@ function reviewTitle(review: SettlementReview) {
 
 function actionTitle(action: HomeDashboard['actions'][number]) {
   if (action.type === 'group_invitation') return tr('pendingInvitations')
-  return action.title || tr(action.type)
+  return action.title || trMaybe(action.type)
 }
 
 function actionPath(action: HomeDashboard['actions'][number]) {

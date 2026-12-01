@@ -13,7 +13,7 @@ import { useI18n } from '../i18n'
 
 const route = useRoute()
 const client = new ApiClient(() => pb.authStore.token, () => {})
-const { tr, formatDate } = useI18n()
+const { tr, trMaybe, formatDate } = useI18n()
 const groupId = computed(() => String(route.params.groupId || ''))
 const isGroup = computed(() => !!groupId.value)
 const shares = ref<Share[]>([])
@@ -223,7 +223,7 @@ async function copy(value: string) { const url = new URL(value, window.location.
 function status(value: Share) { return tr(value.enabled ? 'shareStatusEnabled' : 'shareStatusDisabled') }
 function range(value: Share) { if (value.rangeMode === 'all') return tr('shareRangeAll'); if (value.rangeMode === 'rolling') return tr('shareRangeRollingValue', { days: value.rollingDays || 30 }); return value.startsOn && value.endsOn ? tr('shareRangeFixedValue', { from: formatDate(value.startsOn), to: formatDate(value.endsOn) }) : tr('shareRangeFixed') }
 function expiry(value: Share) { return meaningfulDate(value.expiresAt) ? tr('shareExpiryValue', { date: formatDate(value.expiresAt!) }) : tr('shareNoExpiry') }
-function accessLabel(value: ShareAccessMode) { return tr(`shareAccess${value[0].toUpperCase()}${value.slice(1)}`) }
+function accessLabel(value: ShareAccessMode) { return trMaybe(`shareAccess${value[0].toUpperCase()}${value.slice(1)}`) }
 onMounted(async () => { loadKnownUrls(); await load(); await loadContacts() })
 watch(groupId, () => { loadKnownUrls(); void load() })
 </script>
