@@ -168,6 +168,29 @@ func TestTLSCertificateReturnsAuditUnavailableWhenFailureEventCannotBeRecorded(t
 	}
 }
 
+func TestTLSCertificateRoutesRejectAnonymousWithoutAuditRows(t *testing.T) {
+	f := newAPITestApp(t)
+	f.enableCertificateManagement(t)
+	for _, method := range []string{http.MethodGet, http.MethodPost, http.MethodDelete} {
+		scenario := tests.ApiScenario{
+			Name:   "anonymous " + method + " is rejected before authorization auditing",
+			Method: method, URL: "/api/subflow/v1/system/tls-certificate",
+			TestAppFactory: f.factory(), BeforeTestFunc: f.beforeTest(), DisableTestAppCleanup: true,
+			ExpectedStatus: http.StatusUnauthorized, ExpectedContent: []string{`"status":401`},
+		}
+		scenario.Test(t)
+	}
+	for _, action := range []string{"system.tls_certificate.updated", "system.tls_certificate.reset"} {
+		logs, err := f.stores.Audits.List(context.Background(), "", ports.AuditQuery{PageRequest: ports.PageRequest{Page: 1, PerPage: 25}, Action: action})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(logs.Items) != 0 {
+			t.Fatalf("anonymous request wrote %d %s audit rows", len(logs.Items), action)
+		}
+	}
+}
+
 func tlsCertificateUploadBody(t *testing.T, certificatePEM, keyPEM []byte) (*bytes.Buffer, string) {
 	t.Helper()
 	body := &bytes.Buffer{}
