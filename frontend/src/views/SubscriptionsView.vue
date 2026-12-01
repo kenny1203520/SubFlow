@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { localizeErrorCode } from '../api/errorMessage'
 import { computed, onMounted, reactive, ref, watch , useId} from 'vue'
 import { useRoute } from 'vue-router'
 import { useWorkspaceStore } from '../stores/workspace'
@@ -240,7 +241,7 @@ onMounted(() => { if(personal.value) void workspace.refreshPersonal() })
         <article v-for="period in periods" :key="period.billingAt" class="data-row" :class="{'period-failed':period.status==='failed'}">
           <div class="grow">
             <strong>{{viewerDate(period.billingAt)}}</strong>
-            <small>{{periodStatusLabel(period.status)}}<template v-if="period.status==='failed'&&period.error"> · {{period.error}}</template></small>
+            <small>{{periodStatusLabel(period.status)}}<template v-if="period.status==='failed'&&period.error"> · {{localizeErrorCode(period.error,tr)}}</template></small>
             <small v-if="period.splits?.length" class="period-splits"><span v-for="split in period.splits" :key="split.userId">{{memberName(split.userId)}} <MoneyValue :amount="split.amountMinor" :currency="period.currency"/></span></small>
             <AttachmentPanel v-if="periodsFor" target-type="subscription_period" :target-id="periodsFor.id" :billing-at="period.billingAt" :online="workspace.online"/>
           </div>

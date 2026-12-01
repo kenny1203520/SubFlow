@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { localizeError } from '../api/errorMessage'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import PersonalLedgerNav from '../components/PersonalLedgerNav.vue'
@@ -37,7 +38,7 @@ function deleteTitle(item: LedgerItem) { return item.kind === 'income' ? tr('del
 async function removeItem() { const item = pendingDelete.value; if (!item || item.groupId) return; if (item.kind === 'income' && item.recordId) await workspace.deleteIncome(item.recordId); else if (item.kind === 'expense' && item.recordId) await workspace.deleteExpense(item.recordId); else if (item.kind === 'subscription') { const id = item.subscriptionId || item.recordId; if (id) await workspace.deleteSubscription(id) }; if (!workspace.error) await loadLedger(date.value); pendingDelete.value = undefined }
 
 function show() { editingItem.value = undefined; open.value = true }
-async function loadLedger(value: string) { try { loadError.value = ''; await workspace.refreshPersonalLedger(value) } catch (reason) { loadError.value = reason instanceof Error ? reason.message : tr('requestFailed') } }
+async function loadLedger(value: string) { try { loadError.value = ''; await workspace.refreshPersonalLedger(value) } catch (reason) { loadError.value = localizeError(reason, tr, 'requestFailed') } }
 watch(() => route.query.date, value => { void loadLedger(String(value || '')) })
 onMounted(() => { void loadLedger(String(route.query.date || '')) })
 </script>

@@ -87,7 +87,7 @@ onMounted(async () => {
       </div>
     </section>
 
-    <div v-if="notifications.error" class="notice danger notification-error" role="alert"><span>{{ tr('notificationLoadFailed') }} <code>{{ notifications.error }}</code></span><span v-if="notifications.requestId">{{ tr('requestId') }}: <code>{{ notifications.requestId }}</code> <button type="button" @click="copyRequestId">{{ tr('copyErrorReference') }}</button></span><button type="button" @click="reload(notifications.meta.page)">{{ tr('retry') }}</button></div>
+    <div v-if="notifications.error" class="notice danger notification-error" role="alert"><span>{{ tr('notificationLoadFailed') }} {{ notifications.error }}</span><span v-if="notifications.requestId">{{ tr('requestId') }}: <code>{{ notifications.requestId }}</code> <button type="button" @click="copyRequestId">{{ tr('copyErrorReference') }}</button></span><button type="button" @click="reload(notifications.meta.page)">{{ tr('retry') }}</button></div>
     <div v-else-if="notifications.busy && !notifications.items.length" class="card" role="status" aria-live="polite">{{ tr('loading') }}</div>
     <div v-else-if="!notifications.items.length" class="card empty-state"><span class="empty-state-mark" aria-hidden="true">✓</span><h2>{{ tr('notificationEmpty') }}</h2><button class="button ghost" type="button" @click="preferencesOpen=true">{{ tr('notificationPreferences') }}</button></div>
 

@@ -1,6 +1,7 @@
 import { computed, reactive, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { ApiClient, ApiError } from '../api/client'
+import { localizeError } from '../api/errorMessage'
 import { SSEClient } from '../api/sse'
 import type { AccessRole, AuditLog, BillingDates, Category, Currency, CurrencyChangePreview, CurrencyInfo, DailyLedger, DashboardSummary, Envelope, ExchangeRate, Expense, Group, GroupAccess, Income, IncomeOccurrence, IncomePeriodPreview, Invitation, Membership, MemberTransfer, Meta, OwnershipTransfer, RecurringIncome, RecurringIncomeInput, Settlement, SettlementSuggestion, Subscription, SubscriptionPeriods, SubFlowEvent } from '../api/types'
 import { useAuthStore } from './auth'
@@ -71,10 +72,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   const error = ref('')
   const errorCode = ref('')
   const permissionDenied = ref(false)
-  const localizedError = computed(() => {
-    const keys: Record<string, Parameters<typeof tr>[0]> = { network_error: 'networkError', invalid_response: 'invalidResponse', request_failed: 'requestFailed', invalid_request: 'invalidRequest', conflict: 'conflict', not_found: 'notFound', internal_error: 'internalError', forbidden: 'forbiddenError', rate_unavailable:'rateUnavailable' }
-    return errorCode.value && keys[errorCode.value] ? tr(keys[errorCode.value]) : error.value || tr('unexpectedError')
-  })
+  // `error` always holds localized copy; errorCode keeps the stable code for callers that branch on it.
+  const localizedError = computed(() => error.value || tr('unexpectedError'))
   const currentGroup = computed(() => groups.value.find(value => value.id === currentGroupId.value))
   const currentMembership = computed(() => members.value.find(value => value.userId === auth.record?.id))
   const isOwner = computed(() => currentMembership.value?.role === 'owner')
@@ -102,9 +101,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   }
 
   function resourceError(reason: unknown) {
-    const code = reason instanceof ApiError ? reason.code : 'internal_error'
-    const keys: Record<string, Parameters<typeof tr>[0]> = { network_error:'networkError', invalid_response:'invalidResponse', request_failed:'requestFailed', invalid_request:'invalidRequest', conflict:'conflict', not_found:'notFound', internal_error:'internalError', forbidden:'forbiddenError', rate_unavailable:'rateUnavailable' }
-    return keys[code] ? tr(keys[code]) : tr('requestFailed')
+    return localizeError(reason, tr)
   }
 
   // Returns whether the task succeeded, so a caller that needs to react to a
@@ -124,9 +121,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
       return true
     } catch (reason) {
       if (reason instanceof ApiError && (reason.code === 'maintenance' || reason.code === 'client_update_required')) return false
-      const value = reason as { status?: number; message?: string }
+      const value = reason as { status?: number }
       permissionDenied.value = value.status === 403
-      error.value = value.message ?? ''
+      error.value = localizeError(reason, tr, 'unexpectedError')
       errorCode.value = reason instanceof ApiError ? reason.code : 'internal_error'
       if (notify) toast.push('error', tr('actionFailed', { reason: localizedError.value }))
       return false
@@ -497,7 +494,8 @@ export const useWorkspaceStore = defineStore('workspace', () => {
         } catch (reason) {
           if (reason instanceof ApiError && (reason.code === 'maintenance' || reason.code === 'client_update_required')) break
           if (reason instanceof ApiError && reason.code === 'network_error') { online.value = false; break }
-          const message = reason instanceof ApiError ? reason.message : String(reason)
+          // Persist the stable code; SyncBadge localizes it when shown.
+          const message = reason instanceof ApiError ? reason.code : 'request_failed'
           await outbox.markFailed(entry.id, message)
           markOfflineSyncError(entry, message)
         }
@@ -918,7 +916,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   async function previewRecurringIncomeBackfill(id:string,through:string,groupId='') {
     if(!online.value){error.value=tr('offlineActionDisabled');return undefined}
     const path=groupId?`/groups/${groupId}/recurring-incomes/${id}/backfill/preview`:`/recurring-incomes/${id}/backfill/preview`
-    try{return (await api.get<IncomePeriodPreview>(`${path}?through=${encodeURIComponent(through)}`)).data}catch(reason){error.value=reason instanceof Error?reason.message:tr('requestFailed');return undefined}
+    try{return (await api.get<IncomePeriodPreview>(`${path}?through=${encodeURIComponent(through)}`)).data}catch(reason){error.value=localizeError(reason,tr);return undefined}
   }
   async function backfillRecurringIncome(id:string,through:string,groupId='') {
     if(!online.value){error.value=tr('offlineActionDisabled');return false}

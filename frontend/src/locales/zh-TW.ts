@@ -100,6 +100,21 @@ shareAllRecords:"全部明細",shareBalances:"成員欠款",shareBalanceReceivab
 
   periodSkipped:'已略過',
   periodDeleted:'已刪除',
+
+  errorRateLimited:'嘗試次數過多，請稍後再試。',
+  errorAuditUnavailable:'稽核紀錄暫時無法寫入，操作未完成。請稍後再試。',
+  errorConfigurationError:'伺服器尚未完成此功能的設定，請聯絡管理員。',
+  errorSetupDisabled:'初始設定已完成，此頁面已停用。',
+  errorSetupTokenInvalid:'設定連結無效或已過期，請使用伺服器記錄中的最新連結。', // NOSONAR - localized UI copy, not a credential.
+  errorClientUpdateRequired:'請重新載入頁面以使用最新版本。',
+  errorMaintenance:'系統維護中，請稍後再試。',
+  errorInvalidUpload:'上傳的檔案無效，請重新選擇。',
+  errorShareKeyMissing:'伺服器缺少分享連結加密金鑰，無法保存連結。請聯絡管理員。',
+
+  sharePasswordIncorrect:'密碼不正確，或嘗試次數過多。請確認密碼後稍後再試。', // NOSONAR - localized UI copy, not a credential.
+
+  errorSubscriptionVersionMissing:'找不到此期適用的訂閱版本，請檢查訂閱設定。',
+  errorSubscriptionSplitInvalid:'此期的分攤設定無效，請檢查成員與分攤比例。',
 } as const
 
 export type MessageKey = keyof typeof zhTW

@@ -1,4 +1,5 @@
 ﻿<script setup lang="ts">
+import { localizeError } from '../api/errorMessage'
 import { computed, onMounted, reactive, ref, useId, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { pb } from '../pocketbase'
@@ -78,7 +79,7 @@ async function createContact() {
     newContact.email = ''
     showContactForm.value = false
   } catch (reason) {
-    error.value = reason instanceof Error ? reason.message : tr('contactSaveFailed')
+    error.value = localizeError(reason, tr, 'contactSaveFailed')
   } finally { contactBusy.value = false }
 }
 
@@ -186,10 +187,10 @@ async function save() {
         else fieldErrors.value[field] = tr('shareValidationError')
       }
     }
-    error.value = reason instanceof Error ? reason.message : tr('requestFailed')
+    error.value = localizeError(reason, tr, 'requestFailed')
   } finally { busy.value = false }
 }
-async function remove(value: Share) { if (!confirm(tr('shareDeleteConfirm', { name: value.name }))) return; busy.value = true; error.value = ''; try { await client.delete(base.value + '/' + value.id); await load() } catch (reason) { error.value = reason instanceof Error ? reason.message : tr('requestFailed') } finally { busy.value = false } }
+async function remove(value: Share) { if (!confirm(tr('shareDeleteConfirm', { name: value.name }))) return; busy.value = true; error.value = ''; try { await client.delete(base.value + '/' + value.id); await load() } catch (reason) { error.value = localizeError(reason, tr, 'requestFailed') } finally { busy.value = false } }
 async function rotate(value: Share) {
   if (!confirm(tr('shareRegenerateConfirm'))) return
   busy.value = true
@@ -199,7 +200,7 @@ async function rotate(value: Share) {
     rememberUrl(result.data.id, result.data.url)
     await copy(result.data.url)
     await load()
-  } catch (reason) { error.value = reason instanceof Error ? reason.message : tr('requestFailed') }
+  } catch (reason) { error.value = localizeError(reason, tr, 'requestFailed') }
   finally { busy.value = false }
 }
 async function remember(value: Share) {
@@ -216,7 +217,7 @@ async function remember(value: Share) {
     copied.value = tr('shareRemembered')
     await load()
     setTimeout(() => { copied.value = '' }, 3000)
-  } catch (reason) { error.value = reason instanceof Error ? reason.message : tr('requestFailed') }
+  } catch (reason) { error.value = localizeError(reason, tr, 'requestFailed') }
   finally { busy.value = false }
 }
 async function copy(value: string) { const url = new URL(value, window.location.origin).toString(); try { if (!navigator.clipboard) throw new Error('clipboard unavailable'); await navigator.clipboard.writeText(url); copied.value = tr('shareLinkCopied', { url }) } catch { copied.value = tr('shareLinkCopyManual', { url }) } setTimeout(() => { copied.value = '' }, 10000) }

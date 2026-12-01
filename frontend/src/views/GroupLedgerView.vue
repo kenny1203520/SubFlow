@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { localizeError } from '../api/errorMessage'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
@@ -74,7 +75,7 @@ async function load() {
   try {
     await workspace.refreshGroupLedger(date.value)
   } catch (error) {
-    loadError.value = error instanceof Error ? error.message : tr('requestFailed')
+    loadError.value = localizeError(error, tr, 'requestFailed')
   } finally {
     loading.value = false
   }

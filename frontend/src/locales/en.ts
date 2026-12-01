@@ -70,4 +70,19 @@ sharePasswordHelp:'Use at least 8 characters. You can show or hide the password 
 
   periodSkipped:'Skipped',
   periodDeleted:'Deleted',
+
+  errorRateLimited:'Too many attempts. Try again later.',
+  errorAuditUnavailable:'The audit log is unavailable, so the action was not completed. Try again later.',
+  errorConfigurationError:'This feature is not configured on the server. Contact your administrator.',
+  errorSetupDisabled:'Setup has already been completed and is no longer available.',
+  errorSetupTokenInvalid:'The setup link is invalid or expired. Use the latest link from the server log.',
+  errorClientUpdateRequired:'Reload the page to use the latest version.',
+  errorMaintenance:'SubFlow is under maintenance. Try again shortly.',
+  errorInvalidUpload:'The uploaded file is invalid. Select it again.',
+  errorShareKeyMissing:'The server is missing the share link encryption key, so the link cannot be saved. Contact your administrator.',
+
+  sharePasswordIncorrect:'Incorrect password, or too many attempts. Check the password and try again later.',
+
+  errorSubscriptionVersionMissing:'No subscription version applies to this period. Check the subscription settings.',
+  errorSubscriptionSplitInvalid:'This period\'s split is invalid. Check the members and split amounts.',
 }

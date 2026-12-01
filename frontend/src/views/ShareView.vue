@@ -8,6 +8,8 @@ import ShareAttachments from '../components/ShareAttachments.vue'
 import Logo from '../components/Logo.vue'
 import type { SharePage, ShareRecord } from '../api/types'
 import { useI18n } from '../i18n'
+import { ApiError } from '../api/client'
+import { localizeError } from '../api/errorMessage'
 
 const route = useRoute()
 const router = useRouter()
@@ -17,6 +19,7 @@ const page = ref<SharePage>()
 const password = ref('')
 const loading = ref(true)
 const error = ref('')
+const unlockError = ref('')
 const accountAccess = ref(false)
 const activeSection = ref<'all' | 'expenses' | 'incomes' | 'recurring_income' | 'pending_income' | 'subscriptions' | 'settlements'>('all')
 const search = ref('')
@@ -99,7 +102,7 @@ async function request(path: string, options: RequestInit = {}) {
   if (options.body) headers.set('Content-Type', 'application/json')
   const response = await fetch(`/api/subflow/v1${path}`, { ...options, headers })
   const body = await response.json().catch(() => null)
-  if (!response.ok) throw new Error(body?.error?.message || tr('sharePublicUnavailable'))
+  if (!response.ok) throw new ApiError(response.status, body?.error?.code ?? 'request_failed', body?.error?.message ?? '', undefined, body?.error?.details, body?.error?.requestId)
   return body.data as SharePage
 }
 async function load() {
@@ -126,14 +129,17 @@ async function unlock() {
   const sequence = ++requestSequence
   loading.value = true
   error.value = ''
+  unlockError.value = ''
   try {
     const result = await request('/shares/' + token + '/access?' + queryFor(1), { method: 'POST', body: JSON.stringify({ password: password.value }) })
     if (sequence !== requestSequence) return
     page.value = result
     pageNumber.value = result.page || 1
     pageSize.value = result.perPage || pageSize.value
-  } catch {
-    if (sequence === requestSequence) error.value = tr('sharePublicUnavailable')
+  } catch (reason) {
+    // The server answers a wrong password and too many attempts with the same
+    // not_found, so the unlock card stays and explains both.
+    if (sequence === requestSequence) unlockError.value = reason instanceof ApiError && reason.code === 'not_found' ? tr('sharePasswordIncorrect') : localizeError(reason, tr, 'sharePublicUnavailable')
   } finally {
     if (sequence === requestSequence) loading.value = false
   }
@@ -188,7 +194,7 @@ onUnmounted(() => { if (filterTimer) clearTimeout(filterTimer) })
     <div class="shared-backdrop" aria-hidden="true"></div>
     <section v-if="loading && !page" class="share-state card"><div class="state-orbit" aria-hidden="true"></div><Logo variant="mark" size="md" /><h1>{{ tr('sharePublicLoading') }}</h1></section>
     <section v-else-if="error" class="share-state card error-state"><div class="state-mark"><ShareIcon name="alert" :size="24" /></div><Logo variant="mark" size="sm" /><h1>{{ tr('sharePublicUnavailable') }}</h1><p>{{ tr('sharePublicUnavailableDesc') }}</p><button class="primary" type="button" @click="load">{{ tr('sharePublicRetry') }}</button></section>
-    <section v-else-if="page?.requiresPassword" class="unlock-card card"><div class="lock-mark"><ShareIcon name="lock" :size="24" /></div><p class="eyebrow">{{ tr('sharePublicLedger') }}</p><h1>{{ tr('sharePublicProtected') }}</h1><p>{{ tr('sharePublicProtectedDesc') }}</p><form @submit.prevent="unlock"><label><span>{{ tr('password') }}</span><input v-model="password" type="password" required autocomplete="current-password"></label><button class="primary" :disabled="loading" type="submit">{{ tr('sharePublicOpen') }}</button></form></section>
+    <section v-else-if="page?.requiresPassword" class="unlock-card card"><div class="lock-mark"><ShareIcon name="lock" :size="24" /></div><p class="eyebrow">{{ tr('sharePublicLedger') }}</p><h1>{{ tr('sharePublicProtected') }}</h1><p>{{ tr('sharePublicProtectedDesc') }}</p><form @submit.prevent="unlock"><label><span>{{ tr('password') }}</span><input v-model="password" type="password" required autocomplete="current-password" :aria-invalid="!!unlockError"></label><p v-if="unlockError" class="form-error" role="alert">{{ unlockError }}</p><button class="primary" :disabled="loading" type="submit">{{ tr('sharePublicOpen') }}</button></form></section>
 
     <template v-else-if="page">
       <header class="share-hero"><button class="share-brand share-brand-button" type="button" :aria-label="tr('shareHome')" @click="goHome"><Logo variant="lockup" size="sm" /></button><div class="hero-content"><p class="eyebrow">{{ tr('sharePublicLedger') }}</p><h1>{{ page.name }}</h1><div class="hero-meta"><span>{{ rangeLabel(page.rangeLabel) }}</span><span>{{ tr('sharePublicReadOnly') }}</span></div></div><div class="hero-seal"><ShareIcon name="arrow-up-right" :size="22" /></div></header>

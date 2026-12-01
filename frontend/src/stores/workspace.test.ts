@@ -6,6 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import { pb } from '../pocketbase'
 import { useWorkspaceStore } from './workspace'
+import { translate } from '../i18n'
 
 vi.mock('../offline/db', () => ({
   get: vi.fn(async () => undefined),
@@ -317,7 +318,8 @@ describe('workspace store run()/retryLast() error wrapper', () => {
     mockFetch([['/api/subflow/v1/groups', () => failure(409, 'conflict'), 'POST']])
     const workspace = useWorkspaceStore()
     await workspace.createGroup({ name: 'Home', description: '', currency: 'TWD', timezone: 'UTC', color: '#000' })
-    expect(workspace.error).toBe('conflict')
+    expect(workspace.errorCode).toBe('conflict')
+    expect(workspace.error).toBe(translate('zh-TW', 'conflict'))
     expect(workspace.groups).toHaveLength(0)
   })
 
@@ -326,7 +328,7 @@ describe('workspace store run()/retryLast() error wrapper', () => {
     const fetchMock = mockFetch([['/api/subflow/v1/groups', () => attempt++ === 0 ? failure(409, 'conflict') : envelope(group), 'POST']])
     const workspace = useWorkspaceStore()
     await workspace.createGroup({ name: 'Home', description: '', currency: 'TWD', timezone: 'UTC', color: '#000' })
-    expect(workspace.error).toBe('conflict')
+    expect(workspace.errorCode).toBe('conflict')
 
     await workspace.retryLast()
     expect(workspace.error).toBe('')

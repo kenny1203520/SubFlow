@@ -1,6 +1,7 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { ApiClient, ApiError } from '../api/client'
+import { localizeError } from '../api/errorMessage'
 import type { Meta, Notification, NotificationPreferences, NotificationSummary } from '../api/types'
 import { useI18n } from '../i18n'
 import { useAuthStore } from './auth'
@@ -29,8 +30,8 @@ export const useNotificationsStore = defineStore('notifications', () => {
   const announced = new Set<string>()
 
   function errorText(reason: unknown) {
-    if (reason instanceof ApiError) return [reason.message, reason.code, reason.requestId].filter(Boolean).join(' · ')
-    return reason instanceof Error ? reason.message : tr('requestFailed')
+    const text = localizeError(reason, tr)
+    return reason instanceof ApiError && reason.requestId ? `${text} · ${tr('requestId')}: ${reason.requestId}` : text
   }
 
   function reportActionError(reason: unknown) {
@@ -69,7 +70,7 @@ export const useNotificationsStore = defineStore('notifications', () => {
       await refreshSummary()
       return true
     } catch (reason) {
-      error.value = errorText(reason)
+      error.value = localizeError(reason, tr)
       requestId.value = reason instanceof ApiError ? reason.requestId || '' : ''
       return false
     } finally { busy.value = false }
