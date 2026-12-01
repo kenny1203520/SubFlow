@@ -450,6 +450,10 @@ func (s *Service) RecoverSystemAdmin(ctx context.Context, superuserID, targetID 
 	return nil
 }
 
+func (s *Service) RecordAdminRecoveryRequestFailure(ctx context.Context, superuserID string) error {
+	return s.auditedFailureDetails(ctx, "", "", "system_role.recovered", "user", "", map[string]any{"reason": "invalid_request", "superuser_id": superuserID}, domain.ErrInvalid)
+}
+
 func (s *Service) recoverSystemAdmin(ctx context.Context, superuserID, targetID string) error {
 	settings, err := s.Stores.Settings.Get(ctx)
 	if err != nil {

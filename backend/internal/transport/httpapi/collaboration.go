@@ -58,7 +58,7 @@ func (a *CollaborationAPI) create(e *core.RequestEvent) error {
 		TargetPlaceholderID string `json:"targetPlaceholderId"`
 	}
 	if err := e.BindBody(&body); err != nil {
-		return fail(e, domain.ErrInvalid)
+		return rejectBody(e, a.Service.Base, "invitation.created", "invitation", "")
 	}
 	v, err := a.Service.CreateInvitationBinding(e.Request.Context(), authID(e), groupID(e), body.Email, body.TargetPlaceholderID)
 	if err != nil {
@@ -71,7 +71,7 @@ func (a *CollaborationAPI) createTempMember(e *core.RequestEvent) error {
 		Name string `json:"name"`
 	}
 	if err := e.BindBody(&body); err != nil {
-		return fail(e, domain.ErrInvalid)
+		return rejectBody(e, a.Service.Base, "temp_member.created", "membership", "")
 	}
 	v, err := a.Service.Base.CreateTempMember(e.Request.Context(), authID(e), groupID(e), body.Name)
 	if err != nil {
@@ -97,7 +97,7 @@ func (a *CollaborationAPI) accept(e *core.RequestEvent) error {
 		Token string `json:"token"`
 	}
 	if err := e.BindBody(&body); err != nil || body.Token == "" {
-		return fail(e, domain.ErrInvalid)
+		return rejectBody(e, a.Service.Base, "invitation.accepted", "invitation", "")
 	}
 	v, err := a.Service.AcceptInvitation(e.Request.Context(), authID(e), body.Token)
 	if err != nil {
@@ -165,7 +165,7 @@ func (a *CollaborationAPI) notificationPreferences(e *core.RequestEvent) error {
 func (a *CollaborationAPI) updateNotificationPreferences(e *core.RequestEvent) error {
 	var value domain.NotificationPreferences
 	if err := e.BindBody(&value); err != nil {
-		return fail(e, domain.ErrInvalid)
+		return rejectBody(e, a.Service.Base, "notification.preferences.updated", "notification_preferences", authID(e))
 	}
 	value.UserID = authID(e)
 	value.SecurityToast, value.SecurityEmail = true, true
@@ -179,7 +179,7 @@ func (a *CollaborationAPI) notificationsViewed(e *core.RequestEvent) error {
 		IDs []string `json:"ids"`
 	}
 	if err := e.BindBody(&body); err != nil || len(body.IDs) > 100 {
-		return fail(e, domain.ErrInvalid)
+		return rejectBody(e, a.Service.Base, "notification.viewed", "notification", "")
 	}
 	if err := a.Service.MarkNotificationsViewed(e.Request.Context(), authID(e), body.IDs); err != nil {
 		return fail(e, err)
