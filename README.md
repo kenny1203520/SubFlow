@@ -27,7 +27,7 @@ docker compose --env-file .env up -d --no-build
 docker run -d --name subflow --restart unless-stopped \
   --env-file .env -p 8080:8080 \
   -v subflow_pb_data:/app/pb_data \
-  ghcr.io/kenny1203520/subflow:0.2.0-beta.1
+  ghcr.io/kenny1203520/subflow:0.2.0-beta.3
 ```
 
 Compose 與 `docker run` 預設都使用 container port `8080`；Compose 的主機 port 預設也為 `8080`。要在同一台主機的反向代理後使用別的主機 port，可在 Compose override 中完整取代原有映射：
