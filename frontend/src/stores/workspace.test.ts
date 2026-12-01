@@ -99,7 +99,7 @@ describe('workspace store group actions', () => {
     mockFetch([['/api/subflow/v1/groups', () => envelope(group)]])
     const workspace = useWorkspaceStore()
     const ok = await workspace.createGroup({ name: 'Home', description: '', currency: 'TWD', timezone: 'UTC', color: '#000' })
-    expect(ok).toBeUndefined() // createGroup's own run() result isn't returned by the wrapper
+    expect(ok).toBe(true)
     expect(workspace.groups.map(v => v.id)).toContain('g1')
     expect(workspace.currentGroupId).toBe('g1')
   })

@@ -1,5 +1,6 @@
 ﻿<script setup lang="ts">
 import { localizeError } from '../api/errorMessage'
+import ConfirmDialog from '../components/ConfirmDialog.vue'
 import { computed, onMounted, reactive, ref, useId, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { pb } from '../pocketbase'
@@ -190,25 +191,25 @@ async function save() {
     error.value = localizeError(reason, tr, 'requestFailed')
   } finally { busy.value = false }
 }
-async function remove(value: Share) { if (!confirm(tr('shareDeleteConfirm', { name: value.name }))) return; busy.value = true; error.value = ''; try { await client.delete(base.value + '/' + value.id); await load() } catch (reason) { error.value = localizeError(reason, tr, 'requestFailed') } finally { busy.value = false } }
-async function rotate(value: Share) {
-  if (!confirm(tr('shareRegenerateConfirm'))) return
-  busy.value = true
-  error.value = ''
-  try {
-    const result = await client.post<Share & { url: string }>(base.value + '/' + value.id + '/rotate')
-    rememberUrl(result.data.id, result.data.url)
-    await copy(result.data.url)
-    await load()
-  } catch (reason) { error.value = localizeError(reason, tr, 'requestFailed') }
-  finally { busy.value = false }
-}
+// Delete, regenerate and remember-URL go through one in-page dialog so a
+// failure stays visible next to the action instead of a native alert.
+type ShareAction = { kind: 'delete' | 'rotate' | 'remember'; share: Share }
+const shareAction = ref<ShareAction | null>(null)
+const shareActionError = ref('')
+const rememberInput = ref('')
+const rememberInputId = useId()
+const shareActionTitle = computed(() => !shareAction.value ? '' : shareAction.value.kind === 'delete' ? tr('shareDeleteConfirm', { name: shareAction.value.share.name }) : shareAction.value.kind === 'rotate' ? tr('shareRegenerateConfirm') : tr('shareRememberUrlPrompt'))
+function openShareAction(kind: ShareAction['kind'], share: Share) { shareActionError.value = ''; rememberInput.value = ''; shareAction.value = { kind, share } }
+function remove(value: Share) { openShareAction('delete', value) }
+function rotate(value: Share) { openShareAction('rotate', value) }
 async function remember(value: Share) {
   const cached = knownShareUrl(value)
-  const raw = cached || window.prompt(tr('shareRememberUrlPrompt'))
-  if (!raw) return
+  if (!cached) { openShareAction('remember', value); return }
+  try { await rememberToken(value, cached) } catch (reason) { error.value = reason instanceof Error && reason.message === 'invalid_share_url' ? tr('shareRememberUrlInvalid') : localizeError(reason, tr, 'requestFailed') }
+}
+async function rememberToken(value: Share, raw: string) {
   const token = extractShareToken(raw)
-  if (!token) { error.value = tr('shareRememberUrlInvalid'); return }
+  if (!token) throw new Error('invalid_share_url')
   busy.value = true
   error.value = ''
   try {
@@ -217,8 +218,25 @@ async function remember(value: Share) {
     copied.value = tr('shareRemembered')
     await load()
     setTimeout(() => { copied.value = '' }, 3000)
-  } catch (reason) { error.value = localizeError(reason, tr, 'requestFailed') }
-  finally { busy.value = false }
+  } finally { busy.value = false }
+}
+async function runShareAction() {
+  const action = shareAction.value
+  if (!action) return
+  shareActionError.value = ''
+  busy.value = true
+  try {
+    if (action.kind === 'delete') { await client.delete(base.value + '/' + action.share.id); await load() }
+    else if (action.kind === 'rotate') {
+      const result = await client.post<Share & { url: string }>(base.value + '/' + action.share.id + '/rotate')
+      rememberUrl(result.data.id, result.data.url)
+      await copy(result.data.url)
+      await load()
+    } else await rememberToken(action.share, rememberInput.value.trim())
+    shareAction.value = null
+  } catch (reason) {
+    shareActionError.value = reason instanceof Error && reason.message === 'invalid_share_url' ? tr('shareRememberUrlInvalid') : localizeError(reason, tr, 'requestFailed')
+  } finally { busy.value = false }
 }
 async function copy(value: string) { const url = new URL(value, window.location.origin).toString(); try { if (!navigator.clipboard) throw new Error('clipboard unavailable'); await navigator.clipboard.writeText(url); copied.value = tr('shareLinkCopied', { url }) } catch { copied.value = tr('shareLinkCopyManual', { url }) } setTimeout(() => { copied.value = '' }, 10000) }
 function status(value: Share) { return tr(value.enabled ? 'shareStatusEnabled' : 'shareStatusDisabled') }
@@ -249,6 +267,7 @@ const fieldId = useId()
     <section class="shares-card card" aria-labelledby="shares-list-title">
       <p v-if="loadError" class="notice danger inline" role="alert">{{ loadError }} <button class="ghost" :disabled="busy" @click="load" type="button">{{ tr('sharePublicRetry') }}</button></p>
     <div class="shares-heading"><div><p class="eyebrow">{{ tr('shareActiveLinks') }}</p><h2 id="shares-list-title">{{ tr('shareListTitle') }}</h2><p>{{ tr('shareListDesc') }}</p></div><span v-if="shares.length" class="shares-count">{{ shares.length }}</span></div><p v-if="busy && !shares.length" class="loading-state">{{ tr('shareLoading') }}</p><div v-else-if="shares.length" class="share-list"><article v-for="share in shares" :key="share.id" class="share-item"><div class="share-status" :class="{ inactive: !share.enabled }" aria-hidden="true"></div><div class="share-item-main"><div class="share-item-title"><h3>{{ share.name }}</h3><span class="status-pill" :class="{ inactive: !share.enabled }">{{ status(share) }}</span></div><div class="share-facts"><span>{{ accessLabel(share.accessMode) }}</span><span>{{ range(share) }}</span><span>{{ expiry(share) }}</span><span v-if="share.accessMode === 'accounts'">{{ tr('shareViewerCount', { count: share.viewers?.length || 0 }) }}</span></div></div><div class="share-actions"><button v-if="knownShareUrl(share)" class="ghost" @click="copy(knownShareUrl(share))" type="button">{{ tr('shareCopyLink') }}</button><button v-if="knownShareUrl(share)" class="ghost" @click="openShare(share)" type="button">{{ tr('shareOpenLink') }}</button><button v-if="!share.url" class="ghost" @click="remember(share)" type="button">{{ tr('shareRememberLink') }}</button><button class="ghost" @click="reset(share)" type="button">{{ tr('shareEdit') }}</button><button class="ghost" @click="rotate(share)" type="button">{{ tr('shareRegenerate') }}</button><button class="ghost danger-text" @click="remove(share)" type="button">{{ tr('shareDelete') }}</button></div></article></div><div v-else-if="!loadError" class="share-empty"><div class="empty-mark" aria-hidden="true">↗</div><h3>{{ tr('noShares') }}</h3><p>{{ tr('noSharesDesc') }}</p><button class="primary" @click="reset()" type="button">{{ tr('createFirstShare') }}</button></div></section>
+    <ConfirmDialog :open="!!shareAction" :title="shareActionTitle" :danger="shareAction?.kind === 'delete'" :error="shareActionError" :confirm-label="shareAction?.kind === 'rotate' ? tr('confirm') : undefined" :confirm-disabled="shareAction?.kind === 'remember' && !rememberInput.trim()" @cancel="shareAction = null" @confirm="runShareAction"><label v-if="shareAction?.kind === 'remember'" class="remember-url-field" :for="rememberInputId"><span class="sr-only">{{ tr('shareRememberUrlPrompt') }}</span><input :id="rememberInputId" v-model="rememberInput" type="url" inputmode="url" autocomplete="off" autofocus :aria-invalid="!!shareActionError" @keydown.enter.prevent="runShareAction"></label></ConfirmDialog>
   </section>
 </template>
 

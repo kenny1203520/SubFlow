@@ -511,25 +511,30 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     }
   }
 
+  // Resolves true once the group exists, even if loading its workspace afterwards failed,
+  // so callers never offer to create the same group twice.
   async function createGroup(input: GroupInput) {
-    await run(async () => {
+    let created = false
+    const ok = await run(async () => {
       const group = (await api.post<Group>('/groups', input)).data
+      created = true
       groups.value.unshift(group)
       await selectGroup(group.id)
     })
+    return ok || created
   }
 
   async function updateGroup(input: GroupInput) {
-    if (!currentGroupId.value) return
-    await run(async () => {
+    if (!currentGroupId.value) return false
+    return await run(async () => {
       const updated = (await api.patch<Group>(`/groups/${currentGroupId.value}`, input)).data
       groups.value = groups.value.map(group => group.id === updated.id ? updated : group)
     })
   }
 
   async function deleteGroup() {
-    if (!currentGroupId.value) return
-    await run(async () => {
+    if (!currentGroupId.value) return false
+    return await run(async () => {
       const deletedId = currentGroupId.value
       await api.delete(`/groups/${deletedId}`)
       sse?.stop()
@@ -704,7 +709,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   }
 
   async function acceptInvitation(token: string) {
-    await run(async () => {
+    return await run(async () => {
       const invitation = (await api.post<Invitation>('/invitations/accept', { token })).data
       await loadGroups()
       await selectGroup(invitation.groupId)
@@ -945,7 +950,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     return ok
   }
   async function stopSubscription(id: string, endsOn: string) {
-    await run(async () => { await api.post<Subscription>(`/subscriptions/${id}/stop`, { endsOn }); await refreshPersonal(); if (currentGroupId.value) await refreshGroup() })
+    return await run(async () => { await api.post<Subscription>(`/subscriptions/${id}/stop`, { endsOn }); await refreshPersonal(); if (currentGroupId.value) await refreshGroup() })
   }
   async function cancelSubscriptionStop(id: string) { await run(async () => { await api.delete<Subscription>(`/subscriptions/${id}/stop`); await refreshPersonal(); if (currentGroupId.value) await refreshGroup() }) }
   async function billingDates(id: string, cursor = '', includePast = false) { return (await api.get<BillingDates>(`/subscriptions/${id}/billing-dates?limit=12${cursor ? `&cursor=${encodeURIComponent(cursor)}` : ''}${includePast ? '&includePast=true' : ''}`)).data }

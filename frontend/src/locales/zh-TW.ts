@@ -117,6 +117,17 @@ shareAllRecords:"全部明細",shareBalances:"成員欠款",shareBalanceReceivab
   errorSubscriptionSplitInvalid:'此期的分攤設定無效，請檢查成員與分攤比例。',
 
   inviteEmailPlaceholder:'name@example.com',
+
+  inviteInvalidTitle:'這個邀請已無法使用',
+  inviteInvalidDesc:'連結可能已過期、已被使用或已被撤銷。請向群組擁有者索取新的邀請。',
+  inviteWrongAccountTitle:'此邀請屬於其他帳號',
+  inviteWrongAccountDesc:'請使用收到邀請的電子郵件登入後再接受。',
+  backToHome:'返回首頁',
+  notFoundTitle:'找不到此頁面',
+  notFoundDesc:'網址可能有誤，或頁面已移動。',
+  adminAccessCheckFailed:'目前無法確認管理權限，請重新整理後再試。',
+  roleNameRequired:'請輸入角色名稱。',
+  rolesLoadFailed:'無法載入角色。',
 } as const
 
 export type MessageKey = keyof typeof zhTW

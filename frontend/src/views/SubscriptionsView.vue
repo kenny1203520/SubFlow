@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { localizeErrorCode } from '../api/errorMessage'
+import { localizeError, localizeErrorCode } from '../api/errorMessage'
 import { computed, onMounted, reactive, ref, watch , useId} from 'vue'
 import { useRoute } from 'vue-router'
 import { useWorkspaceStore } from '../stores/workspace'
@@ -56,6 +56,7 @@ async function reloadCurrentPage(page: number) {
   }
 }
 const drawer = ref(false), editingId = ref(''), pendingDelete = ref<Subscription>(), sourceItem = ref<Subscription>(), stopping = ref<Subscription>()
+const stopBusy = ref(false), stopError = ref('')
 const periodsFor = ref<Subscription>(), periods = ref<SubscriptionPeriod[]>([]), periodsCursor = ref(''), periodsLoading = ref(false), periodsError = ref('')
 const dates = ref<string[]>([]), cursor = ref(''), chosenDate = ref(''), datesLoading = ref(false), formError = ref(''), rateValid = ref(true)
 const revisionDates = ref<string[]>([]), revisionCursor = ref(''), revisionDatesLoading = ref(false)
@@ -150,10 +151,11 @@ async function submit() {
 // offset format and would never string-match any radio's value) — the
 // first non-past entry, so the picker still defaults to the upcoming stop
 // point once past dates are mixed in, rather than the earliest one.
-async function loadDates(more=false) { if(!stopping.value) return; datesLoading.value=true; try { const includePast=!stopping.value.groupId||canEditHistory.value; const result=await workspace.billingDates(stopping.value.id,more?cursor.value:'',includePast); dates.value=more?[...dates.value,...result.dates]:result.dates; cursor.value=result.nextCursor||''; if(!chosenDate.value) chosenDate.value=dates.value.find(date=>!pastStopDate(date))||dates.value[0]||'' } finally { datesLoading.value=false } }
+async function loadDates(more=false) { if(!stopping.value) return; datesLoading.value=true; try { const includePast=!stopping.value.groupId||canEditHistory.value; const result=await workspace.billingDates(stopping.value.id,more?cursor.value:'',includePast); dates.value=more?[...dates.value,...result.dates]:result.dates; cursor.value=result.nextCursor||''; if(!chosenDate.value) chosenDate.value=dates.value.find(date=>!pastStopDate(date))||dates.value[0]||'' } catch (reason) { stopError.value=localizeError(reason,tr) } finally { datesLoading.value=false } }
 function pastStopDate(value:string) { return !!stopping.value?.nextBilling && new Date(value)<new Date(stopping.value.nextBilling) }
-async function openStop(item: Subscription) { if(!canWrite.value)return; stopping.value=item; dates.value=[]; cursor.value=''; chosenDate.value=''; if(item.groupId&&workspace.currentGroupId!==item.groupId) await workspace.selectGroup(item.groupId); await loadDates() }
-async function confirmStop() { if(!stopping.value||!chosenDate.value) return; await workspace.stopSubscription(stopping.value.id,chosenDate.value); stopping.value=undefined }
+async function openStop(item: Subscription) { if(!canWrite.value)return; stopError.value=''; stopping.value=item; dates.value=[]; cursor.value=''; chosenDate.value=''; if(item.groupId&&workspace.currentGroupId!==item.groupId) await workspace.selectGroup(item.groupId); await loadDates() }
+// The dialog closes only after the stop was saved, so a failure stays next to the chosen date.
+async function confirmStop() { if(!stopping.value||!chosenDate.value||stopBusy.value) return; stopBusy.value=true; stopError.value=''; try { if(await workspace.stopSubscription(stopping.value.id,chosenDate.value)) stopping.value=undefined; else stopError.value=workspace.localizedError } finally { stopBusy.value=false } }
 async function cancelStop(item: Subscription) { if(canWrite.value) await workspace.cancelSubscriptionStop(item.id) }
 async function remove() { if(!pendingDelete.value||!canDelete.value) return; const page = listMeta.value.page; await workspace.deleteSubscription(pendingDelete.value.id); await reloadCurrentPage(page); pendingDelete.value=undefined }
 function statusKey(item: Subscription) { return (item.lifecycleStatus||item.status) as 'active' }
@@ -176,7 +178,7 @@ async function loadPeriods(more = false) {
     const result = await workspace.subscriptionPeriods(periodsFor.value.id, more ? periodsCursor.value : '')
     periods.value = more ? [...periods.value, ...result.periods] : result.periods
     periodsCursor.value = result.nextCursor || ''
-  } catch { periodsError.value = workspace.localizedError || tr('requestFailed') } finally { periodsLoading.value = false }
+  } catch (reason) { periodsError.value = localizeError(reason, tr) } finally { periodsLoading.value = false }
 }
 // The period-history drawer resolves split payer names through
 // workspace.members, which only reflects whichever group is currently
@@ -196,7 +198,7 @@ const backfilling = ref(false)
 async function runBackfill() {
 	if (!periodsFor.value || (!personal.value && (!canWrite.value || !canEditHistory.value))) return
   backfilling.value = true
-  try { await workspace.backfillSubscription(periodsFor.value.id); periodsCursor.value = ''; await loadPeriods() } finally { backfilling.value = false }
+  try { await workspace.backfillSubscription(periodsFor.value.id); periodsCursor.value = ''; await loadPeriods() } catch (reason) { periodsError.value = localizeError(reason, tr) } finally { backfilling.value = false }
 }
 function memberName(userId: string) { const member = workspace.members.find(value => value.userId === userId); return member?.user?.name || member?.user?.email || userId }
 watch(()=>form.billingCycle, cycle=>{ if(cycle==='every_n_hours'&&form.startsOn.length===10) form.startsOn=`${form.startsOn}T00:00`; if(cycle!=='every_n_hours'&&form.startsOn.length>10) form.startsOn=form.startsOn.slice(0,10); if(!['every_n_days','every_n_weeks','every_n_hours'].includes(cycle)) form.billingInterval=1 })
@@ -252,7 +254,7 @@ const fieldId = useId()
       <EmptyState v-else-if="!periodsLoading" :title="tr('noPeriods')" :description="tr('periodHistoryDesc')"/>
       <button v-if="periodsCursor" type="button" class="ghost wide" :disabled="periodsLoading" @click="loadPeriods(true)">{{tr('loadMorePeriods')}}</button>
     </AppDrawer>
-    <Teleport to="body"><div v-if="stopping" class="modal-backdrop" @click.self="stopping=undefined"><section class="billing-dialog" role="dialog" aria-modal="true" :aria-label="tr('stopSubscription')"><header><div><h2>{{tr('stopSubscription')}}</h2><p>{{stopping.name}} · {{tr('chooseFinalBilling')}}</p></div><button class="icon-button" :aria-label="tr('close')" @click="stopping=undefined" type="button">×</button></header><div v-if="dates.length" class="billing-dates"><label :for="`${fieldId}-12-${date}`" v-for="date in dates" :key="date" :class="{selected:chosenDate===date}"><input :id="`${fieldId}-12-${date}`" v-model="chosenDate" type="radio" :value="date"><span><strong>{{viewerDate(date)}}</strong><small>{{pastStopDate(date)?tr('subscriptionPastPeriod'):tr('finalBilling')}}</small><small v-if="stopping.groupId">{{originalTime(stopping,date)}}</small></span></label></div><EmptyState v-else :title="tr('noBillingDates')" :description="tr('subscriptionDesc')"/><button v-if="cursor" class="ghost wide" :disabled="datesLoading" @click="loadDates(true)" type="button">{{tr('loadMore')}}</button><div class="form-actions"><button class="ghost" @click="stopping=undefined" type="button">{{tr('cancel')}}</button><button class="primary" :disabled="!chosenDate" @click="confirmStop" type="button">{{tr('confirm')}}</button></div></section></div></Teleport>
+    <Teleport to="body"><div v-if="stopping" class="modal-backdrop" @click.self="!stopBusy&&(stopping=undefined)"><section class="billing-dialog" role="dialog" aria-modal="true" :aria-label="tr('stopSubscription')"><header><div><h2>{{tr('stopSubscription')}}</h2><p>{{stopping.name}} · {{tr('chooseFinalBilling')}}</p></div><button class="icon-button" :aria-label="tr('close')" @click="stopping=undefined" type="button">×</button></header><div v-if="dates.length" class="billing-dates"><label :for="`${fieldId}-12-${date}`" v-for="date in dates" :key="date" :class="{selected:chosenDate===date}"><input :id="`${fieldId}-12-${date}`" v-model="chosenDate" type="radio" :value="date"><span><strong>{{viewerDate(date)}}</strong><small>{{pastStopDate(date)?tr('subscriptionPastPeriod'):tr('finalBilling')}}</small><small v-if="stopping.groupId">{{originalTime(stopping,date)}}</small></span></label></div><EmptyState v-else :title="tr('noBillingDates')" :description="tr('subscriptionDesc')"/><button v-if="cursor" class="ghost wide" :disabled="datesLoading" @click="loadDates(true)" type="button">{{tr('loadMore')}}</button><div class="form-actions"><button class="ghost" @click="stopping=undefined" type="button">{{tr('cancel')}}</button><p v-if="stopError" class="form-error" role="alert">{{stopError}}</p><button class="primary" :disabled="!chosenDate||stopBusy" @click="confirmStop" type="button">{{stopBusy?tr('processing'):tr('confirm')}}</button></div></section></div></Teleport>
     <SourceDialog :open="!!sourceItem" kind="subscriptions" :group="sourceItem?itemGroup(sourceItem):undefined" :currency="sourceItem?.currency||'TWD'" @close="sourceItem=undefined"/><ConfirmDialog :open="!!pendingDelete" :title="pendingDelete?tr('deleteSubscriptionConfirm',{name:pendingDelete.name}):''" :description="tr('deleteSubscriptionAttachmentsWarning')" danger @cancel="pendingDelete=undefined" @confirm="remove"/>
   </section>
 </template>

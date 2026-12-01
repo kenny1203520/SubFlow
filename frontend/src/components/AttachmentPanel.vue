@@ -7,6 +7,7 @@ import { useI18n, type TranslationKey } from '../i18n'
 import { canPreviewAttachment } from '../utils/attachmentPreview'
 import AttachmentDropzone from './AttachmentDropzone.vue'
 import AttachmentPreviewContent from './AttachmentPreviewContent.vue'
+import ConfirmDialog from './ConfirmDialog.vue'
 const props=defineProps<{targetType:string;targetId:string;billingAt?:string;online:boolean;disabled?:boolean;initialFiles?:File[]}>()
 const emit=defineEmits<{initialFilesHandled:[]}>()
 const auth=useAuthStore(),{tr,formatSize}=useI18n(),api=new ApiClient(()=>auth.token,auth.logout)
@@ -65,7 +66,9 @@ async function saveRename(){
   }catch(reason){renameError.value=reason instanceof ApiError?tr(({forbidden:'attachmentPermissionDenied',attachment_name:'attachmentNameInvalid',audit_unavailable:'attachmentAuditUnavailable',unauthorized:'attachmentSessionExpired',network_error:'attachmentNetworkFailed'} as Record<string,TranslationKey>)[reason.code]||'attachmentRenameFailed'):tr('attachmentRenameFailed')}
   finally{renameBusy.value=false}
 }
-async function remove(item:Attachment){if(!access.value.canDelete||!props.online||!window.confirm(tr('attachmentDeleteConfirm',{name:item.fileName})))return;try{await api.delete('/attachments/'+item.id);await load()}catch{error.value=tr('attachmentDeleteFailed')}}
+const pendingRemove=ref<Attachment|null>(null),removeError=ref('')
+function remove(item:Attachment){if(!access.value.canDelete||!props.online)return;removeError.value='';pendingRemove.value=item}
+async function confirmRemove(){const item=pendingRemove.value;if(!item)return;removeError.value='';try{await api.delete('/attachments/'+item.id);pendingRemove.value=null;await load()}catch{removeError.value=tr('attachmentDeleteFailed')}}
 async function show(item:Attachment,download=false){try{const r=await api.getBlob('/attachments/'+item.id+'/content');if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl=URL.createObjectURL(r.blob);if(download){const url=objectUrl,a=document.createElement('a');a.href=url;a.download=item.fileName;a.click();setTimeout(()=>URL.revokeObjectURL(url),1000);objectUrl=''}else{previousFocus=document.activeElement instanceof HTMLElement?document.activeElement:undefined;preview.value=objectUrl;previewType.value=item.mediaType;previewName.value=item.fileName;await nextTick();previewDialog.value?.showModal()}}catch{error.value=tr('attachmentOpenFailed')}}
 function closePreview(){previewDialog.value?.close();preview.value='';if(objectUrl)URL.revokeObjectURL(objectUrl);objectUrl='';previousFocus?.focus();previousFocus=undefined}
 watch(()=>[props.targetType,props.targetId,props.billingAt,props.online] as const,()=>{items.value=[];access.value.canRead=false;void load()},{immediate:true})
@@ -98,6 +101,7 @@ onBeforeUnmount(closePreview)
     </li></ul><p v-else-if="access.canRead&&!loading" class="field-help">{{tr('attachmentEmpty')}}</p>
   </section>
   <Teleport to="body"><dialog v-if="preview" ref="previewDialog" class="attachment-preview" :aria-label="tr('attachmentPreview')" @cancel.prevent="closePreview" @click.self="closePreview"><header><strong>{{previewName}}</strong><button type="button" class="icon-button" :aria-label="tr('close')" @click="closePreview">×</button></header><AttachmentPreviewContent :src="preview" :file-name="previewName" :media-type="previewType" /></dialog></Teleport>
+  <ConfirmDialog :open="!!pendingRemove" :title="pendingRemove?tr('attachmentDeleteConfirm',{name:pendingRemove.fileName}):''" :error="removeError" danger @cancel="pendingRemove=null" @confirm="confirmRemove"/>
 </template>
 <style scoped>
 .attachment-panel{display:grid;gap:.65rem}.attachment-panel>header{display:flex;align-items:center;justify-content:space-between;gap:.75rem}.attachment-panel>header div{display:grid;gap:.2rem}.attachment-panel small,.attachment-list>li>span{color:var(--muted);font-size:.85rem}.attachment-add{position:relative;cursor:pointer}.attachment-add input{position:absolute;inset:0;width:100%;height:100%;opacity:0;cursor:pointer}.attachment-list{list-style:none;padding:0;margin:0;display:grid;gap:.4rem}.attachment-list>li{display:flex;align-items:center;gap:.5rem;min-width:0;padding:.5rem;border-bottom:1px solid var(--line)}.attachment-name{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;text-align:left;background:none;border:0;color:var(--brand);cursor:pointer}.attachment-preview-backdrop{position:fixed;inset:0;z-index:1000;display:grid;place-items:center;padding:1rem;background:#0009}.attachment-preview{width:min(900px,100%);height:min(85vh,850px);display:flex;flex-direction:column;gap:.75rem;padding:1rem;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius)}.attachment-preview header{display:flex;justify-content:space-between;align-items:center}.attachment-preview img,.attachment-preview iframe{flex:1;min-height:0;width:100%;object-fit:contain;border:0}@media(max-width:600px){.attachment-list>li{flex-wrap:wrap}}

@@ -87,4 +87,15 @@ sharePasswordHelp:'Use at least 8 characters. You can show or hide the password 
   errorSubscriptionSplitInvalid:'This period\'s split is invalid. Check the members and split amounts.',
 
   inviteEmailPlaceholder:'name@example.com',
+
+  inviteInvalidTitle:'This invitation can no longer be used',
+  inviteInvalidDesc:'The link may have expired, already been used, or been revoked. Ask the group owner for a new invitation.',
+  inviteWrongAccountTitle:'This invitation is for a different account',
+  inviteWrongAccountDesc:'Sign in with the email address the invitation was sent to, then accept it.',
+  backToHome:'Back to home',
+  notFoundTitle:'Page not found',
+  notFoundDesc:'The address may be wrong, or the page has moved.',
+  adminAccessCheckFailed:'Admin access could not be checked. Refresh and try again.',
+  roleNameRequired:'Enter a role name.',
+  rolesLoadFailed:'Could not load roles.',
 }

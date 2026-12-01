@@ -14,6 +14,8 @@ import BaseInput from '../components/BaseInput.vue'
 import PasswordField from '../components/PasswordField.vue'
 import RoleSelect from '../components/RoleSelect.vue'
 import BaseCombobox from '../components/BaseCombobox.vue'
+import ConfirmDialog from '../components/ConfirmDialog.vue'
+import { localizeError } from '../api/errorMessage'
 import AuditFilterBar, { type AuditFilters } from '../components/AuditFilterBar.vue'
 import AuditLogList from '../components/AuditLogList.vue'
 import Pagination from '../components/Pagination.vue'
@@ -70,6 +72,18 @@ const captchaFlowLabel = (key: typeof captchaFlowKeys[number]) => trMaybe(`captc
 const captchaTriggerOptions = computed(() => [{ value: 'load', label: tr('captchaTriggerLoad') }, { value: 'submit', label: tr('captchaTriggerSubmit') }])
 const captchaModeOptions = computed(() => [{ value: 'interactive', label: tr('captchaModeInteractive') }, { value: 'invisible', label: tr('captchaModeInvisible') }])
 const editRole = ref<AccessRole | null>(null)
+const savingSettings = ref(false)
+const savingRole = ref(false)
+type PendingConfirm = { title: string; description?: string; danger?: boolean; run: () => Promise<void> }
+const pendingConfirm = ref<PendingConfirm | null>(null)
+const confirmError = ref('')
+function askConfirm(value: PendingConfirm) { confirmError.value = ''; pendingConfirm.value = value }
+async function runConfirm() {
+  const value = pendingConfirm.value
+  if (!value) return
+  confirmError.value = ''
+  try { await value.run(); pendingConfirm.value = null } catch (reason) { confirmError.value = localizeError(reason, tr) }
+}
 const allPermissions = ['system.roles.manage', 'system.users.assign', 'system.audit.read', 'system.settings.manage']
 const section = computed(() => String(route.params.section || 'overview'))
 const adminNav = ref<HTMLElement>()
@@ -159,8 +173,10 @@ async function uploadTLSCertificate() {
     tlsCertificateError.value = tr('tlsCertificateSaveFailed')
   } finally { tlsCertificateBusy.value = false }
 }
-async function resetTLSCertificate() {
-  if (!window.confirm(tr('tlsCertificateResetConfirm'))) return
+function resetTLSCertificate() {
+  askConfirm({ title: tr('tlsCertificateResetConfirm'), run: async () => { pendingConfirm.value = null; await performTLSReset() } })
+}
+async function performTLSReset() {
   tlsCertificateBusy.value = true
   tlsCertificateError.value = ''
   tlsCertificateNotice.value = ''
@@ -242,12 +258,18 @@ function updateCaptchaDraft() {
 }
 function clearCaptchaProvider() {
   if(!settings.value.captchaProvider)return
-  if(!confirm(tr('captchaClearConfirm')))return
+  askConfirm({ title: tr('captchaClearConfirm'), danger: true, run: async () => applyCaptchaClear() })
+}
+function applyCaptchaClear() {
+  if(!settings.value.captchaProvider)return
   settings.value.captchaProviders[settings.value.captchaProvider]={configured:false,clear:true}
   settings.value.captchaSecret=''; settings.value.captchaConfigured=false
   settings.value.captchaEnabled=false
 }
 async function saveSettings() {
+  if (savingSettings.value) return
+  savingSettings.value = true
+  error.value = ''
   try {
     updateCaptchaDraft()
     settings.value = (await api.patch<typeof settings.value>('/system/settings', settings.value)).data
@@ -255,24 +277,27 @@ async function saveSettings() {
     await auth.refreshAccess()
     saved.value = true
     setTimeout(() => { saved.value = false }, 1800)
-  } catch { error.value = tr('requestFailed') }
+  } catch (reason) { error.value = localizeError(reason, tr) }
+  finally { savingSettings.value = false }
 }
 function startRole(role?: AccessRole) {
   editRole.value = role ? { ...role, permissions: [...role.permissions] } : { id: '', scope: 'system', name: '', category: '', key: '', permissions: [], protected: false, createdAt: '', updatedAt: '' }
 }
 async function saveRole() {
-  if (!editRole.value) return
+  if (!editRole.value || savingRole.value) return
+  savingRole.value = true
+  error.value = ''
   try {
     const value = editRole.value
     if (value.id) await api.patch(`/system/roles/${value.id}`, value)
     else await api.post('/system/roles', { name: value.name, category: value.category, permissions: value.permissions })
     editRole.value = null
     await loadRoles()
-  } catch { error.value = tr('requestFailed') }
+  } catch (reason) { error.value = localizeError(reason, tr) }
+  finally { savingRole.value = false }
 }
-async function deleteRole(role: AccessRole) {
-  if (!confirm(tr('deleteGroupConfirm', { name: role.name }))) return
-  try { await api.delete(`/system/roles/${role.id}`); await loadRoles() } catch { error.value = tr('requestFailed') }
+function deleteRole(role: AccessRole) {
+  askConfirm({ title: tr('deleteRoleConfirm', { name: role.name }), danger: true, run: async () => { await api.delete(`/system/roles/${role.id}`); await loadRoles() } })
 }
 async function assign(user: User, roleId: string) {
   try {
@@ -359,7 +384,7 @@ const fieldId = useId()
           </div>
         </div>
       </fieldset>
-      <div class="form-actions"><button class="primary" type="submit">{{ tr('saveChanges') }}</button><span v-if="saved" class="success">{{ tr('saved') }}</span></div>
+      <div class="form-actions"><button class="primary" type="submit" :disabled="savingSettings">{{ savingSettings ? tr('processing') : tr('saveChanges') }}</button><span v-if="saved" class="success">{{ tr('saved') }}</span></div>
     </form>
     <form class="card form-card admin-form" @submit.prevent="uploadTLSCertificate">
       <h2>{{ tr('tlsCertificate') }}</h2>
@@ -449,7 +474,7 @@ const fieldId = useId()
             <span><strong>{{ permissionInfo(permission).title }}</strong><small>{{ permissionInfo(permission).description }}</small></span>
           </label>
         </fieldset>
-        <div class="form-actions"><button class="primary" type="submit">{{ tr('save') }}</button><button type="button" class="ghost" @click="editRole = null">{{ tr('cancel') }}</button></div>
+        <div class="form-actions"><button class="primary" type="submit" :disabled="savingRole">{{ savingRole ? tr('processing') : tr('save') }}</button><button type="button" class="ghost" @click="editRole = null">{{ tr('cancel') }}</button></div>
       </form>
     </section>
 
@@ -458,5 +483,6 @@ const fieldId = useId()
       <AuditLogList :logs="logs" :meta="logsMeta" :page-size="auditPageSize" :loading="auditLoading" :error="auditError" @retry="loadLogs" @page="setAuditPage" @update:page-size="setAuditPageSize" />
     </section>
     <section v-else class="card resource-error" role="alert"><p>{{ tr('forbiddenError') }}</p></section>
+    <ConfirmDialog :open="!!pendingConfirm" :title="pendingConfirm?.title || ''" :danger="pendingConfirm?.danger" :error="confirmError" @cancel="pendingConfirm = null" @confirm="runConfirm" />
   </section>
 </template>
