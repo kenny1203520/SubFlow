@@ -25,7 +25,7 @@ async function accept() {
             <button class="primary wide" :disabled="done" @click="accept" type="button">
                 {{ done ? tr('joined') : tr('acceptInvitation') }}
             </button>
-            <p v-if="workspace.error" class="form-error">{{ workspace.error }}</p>
+            <p v-if="workspace.error" class="form-error" role="alert">{{ workspace.error }}</p>
         </div>
     </section>
 </template>
