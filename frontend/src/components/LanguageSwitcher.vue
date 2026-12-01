@@ -1,10 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, useId } from 'vue'
 import { useI18n, type Locale } from '../i18n'
-const { locale, t, setLocale } = useI18n(); const open = ref(false); const query = ref(''); const searchInput = ref<HTMLInputElement | null>(null); const searchInputId = useId()
+import { useAuthStore } from '../stores/auth'
+const auth = useAuthStore(); const { locale, t, setLocale } = useI18n(); const open = ref(false); const query = ref(''); const searchInput = ref<HTMLInputElement | null>(null); const searchInputId = useId()
 const languages = computed(() => [{ code: 'zh-TW' as Locale, title: t.value.traditionalChinese, subtitle: t.value.traditionalChineseNative, marker: t.value.languageZhMarker }, { code: 'en' as Locale, title: t.value.english, subtitle: t.value.englishNative, marker: t.value.languageEnMarker }])
 const matches = computed(() => { const term = query.value.trim().toLocaleLowerCase(locale.value); return languages.value.filter(item => !term || `${item.code} ${item.title} ${item.subtitle}`.toLocaleLowerCase(locale.value).includes(term)) })
-function close() { open.value = false; query.value = '' }; function openDialog() { open.value = true; nextTick(() => searchInput.value?.focus()) }; function choose(value: Locale) { setLocale(value); close() }; function onKey(event: KeyboardEvent) { if (event.key === 'Escape' && open.value) close() }
+function close() { open.value = false; query.value = '' }; function openDialog() { open.value = true; nextTick(() => searchInput.value?.focus()) }; function choose(value: Locale) { setLocale(value); void auth.syncLocale(value); close() }; function onKey(event: KeyboardEvent) { if (event.key === 'Escape' && open.value) close() }
 onMounted(() => window.addEventListener('keydown', onKey)); onBeforeUnmount(() => window.removeEventListener('keydown', onKey))
 </script>
 <template><button class="language-trigger" type="button" :aria-label="t.chooseLanguage" :aria-expanded="open" @click="openDialog"><svg
@@ -31,7 +32,7 @@ onMounted(() => window.addEventListener('keydown', onKey)); onBeforeUnmount(() =
                         </div>
                     </div><button class="modal-close" type="button" :aria-label="t.close" @click="close">×</button>
                 </header>
-                <div class="language-modal-body"><label class="language-search"><span class="sr-only">{{t.searchLanguage}}</span><svg viewBox="0 0 24 24"
+                <div class="language-modal-body"><label :for="searchInputId" class="language-search"><span class="sr-only">{{t.searchLanguage}}</span><svg viewBox="0 0 24 24"
                             aria-hidden="true">
                             <circle cx="11" cy="11" r="6" />
                             <path d="m16 16 4 4" />

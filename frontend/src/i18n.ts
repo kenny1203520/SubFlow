@@ -10,16 +10,47 @@ const stored = typeof localStorage !== 'undefined' ? localStorage.getItem('subfl
 export const locale = ref<Locale>(stored === 'en' ? 'en' : 'zh-TW')
 const messages = { 'zh-TW': zhTW, en } as const
 
+// Lookup order matters: the main dictionary wins over the feature dictionaries.
+const dictionaries = {
+  'zh-TW': [zhTW, accountSecurityMessages['zh-TW'], upgradeMessages['zh-TW'], adminExtras['zh-TW']],
+  en: [en, accountSecurityMessages.en, upgradeMessages.en, adminExtras.en],
+} as const satisfies Record<Locale, readonly Record<string, string>[]>
+
+export type TranslationKey = MessageKey | keyof typeof accountSecurityMessages['zh-TW'] | keyof typeof upgradeMessages['zh-TW'] | keyof typeof adminExtras['zh-TW']
+
+export function isTranslationKey(value: string): value is TranslationKey {
+  return dictionaries['zh-TW'].some(dictionary => Object.hasOwn(dictionary, value))
+}
+
+export function translate(target: Locale, key: TranslationKey, values?: Record<string, string | number>) {
+  const replacements = values ?? {}
+  const dictionary = dictionaries[target].find(entry => Object.hasOwn(entry, key)) as Record<string, string> | undefined
+  const text = dictionary?.[key] ?? key
+  return text.replace(/\{(\w+)\}/g, (_, name: string) => String(replacements[name] ?? ''))
+}
+
+/** Binary-based KB/MB with locale digits and unit names (e.g. "1.5 MB", "820 kB"). */
+export function formatFileSize(bytes: number, target: Locale) {
+  const kilobytes = Math.max(0, bytes) / 1024
+  const [value, unit] = kilobytes < 1024 ? [kilobytes, 'kilobyte'] : [kilobytes / 1024, 'megabyte']
+  return new Intl.NumberFormat(target, { style: 'unit', unit, unitDisplay: 'short', maximumFractionDigits: value < 10 ? 1 : 0 }).format(value)
+}
+
 watchEffect(() => {
-  if (typeof document !== 'undefined') document.documentElement.lang = locale.value
+  if (typeof document === 'undefined') return
+  document.documentElement.lang = locale.value
+  document.title = translate(locale.value, 'appName')
 })
 
 export function useI18n() {
   const t = computed(() => messages[locale.value])
-  function tr(key: MessageKey | string, values?: Record<string, string | number>) {
-    const replacements = values ?? {}
-    const text = (t.value as Record<string,string>)[key] ?? accountSecurityMessages[locale.value][key as keyof typeof accountSecurityMessages['zh-TW']] ?? upgradeMessages[locale.value][key as keyof typeof upgradeMessages['zh-TW']] ?? adminExtras[locale.value][key as keyof typeof adminExtras['zh-TW']] ?? key
-    return text.replace(/\{(\w+)\}/g, (_, name: string) => String(replacements[name] ?? ''))
+  function tr(key: TranslationKey, values?: Record<string, string | number>) {
+    return translate(locale.value, key, values)
+  }
+  // For keys that come from data (status, type, …): translates known keys and
+  // shows anything else as-is.
+  function trMaybe(value: string, values?: Record<string, string | number>) {
+    return isTranslationKey(value) ? tr(value, values) : value
   }
   function setLocale(next: Locale) {
     locale.value = next
@@ -35,7 +66,10 @@ export function useI18n() {
   function formatNumber(value: number, options?: Intl.NumberFormatOptions) {
     return new Intl.NumberFormat(locale.value, options).format(value)
   }
-  return { locale, t, tr, setLocale, formatDate, formatMonth, formatNumber }
+  function formatSize(bytes: number) {
+    return formatFileSize(bytes, locale.value)
+  }
+  return { locale, t, tr, trMaybe, setLocale, formatDate, formatMonth, formatNumber, formatSize }
 }
 
 export type { MessageKey }

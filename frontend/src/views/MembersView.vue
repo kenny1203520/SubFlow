@@ -1,5 +1,5 @@
 ﻿<script setup lang="ts">
-import { computed, nextTick, onMounted, ref } from 'vue'
+import { computed, nextTick, onMounted, ref, useId } from 'vue'
 import { useWorkspaceStore } from '../stores/workspace'
 import { useAuthStore } from '../stores/auth'
 import EmptyState from '../components/EmptyState.vue'
@@ -81,6 +81,7 @@ function memberRoleLabel(roleId?:string, fallback?:string, legacyRole?:string) {
     return roleLabel(role, tr) || (legacyRole === 'owner' ? tr('owner') : legacyRole === 'member' ? tr('member') : fallback || tr('member'))
 }
 onMounted(()=>{if(canManageRoles.value)void workspace.loadGroupRoles();void workspace.loadOwnershipTransfer();void workspace.loadMemberTransfers()})
+const fieldId = useId()
 </script>
 
 <template>
@@ -127,8 +128,8 @@ onMounted(()=>{if(canManageRoles.value)void workspace.loadGroupRoles();void work
                     </template>
                 </div>
                 <form v-else-if="workspace.isOwner" class="form-card" @submit.prevent="startTransfer">
-                    <label>{{tr('transferTo')}}
-                        <select v-model="transferTarget" required>
+                    <label :for="`${fieldId}-1`">{{tr('transferTo')}}
+                        <select :id="`${fieldId}-1`" v-model="transferTarget" required>
                             <option value="" disabled>{{tr('chooseMember')}}</option>
                             <option v-for="member in transferCandidates" :key="member.userId" :value="member.userId">{{member.user?.name || member.user?.email}}</option>
                         </select>
@@ -155,14 +156,14 @@ onMounted(()=>{if(canManageRoles.value)void workspace.loadGroupRoles();void work
                 </template>
                 <p v-else class="empty-inline">{{tr('noMemberTransfers')}}</p>
                 <form v-if="canManageMembers" class="form-card" @submit.prevent="startMemberTransfer">
-                    <label>{{tr('transferMemberFrom')}}
-                        <select v-model="memberTransferFrom" required>
+                    <label :for="`${fieldId}-2`">{{tr('transferMemberFrom')}}
+                        <select :id="`${fieldId}-2`" v-model="memberTransferFrom" required>
                             <option value="" disabled>{{tr('chooseMember')}}</option>
                             <option v-for="member in memberTransferCandidates" :key="member.userId" :value="member.userId">{{member.user?.name || member.user?.email}}</option>
                         </select>
                     </label>
-                    <label>{{tr('transferMemberTo')}}
-                        <select v-model="memberTransferTo" required>
+                    <label :for="`${fieldId}-3`">{{tr('transferMemberTo')}}
+                        <select :id="`${fieldId}-3`" v-model="memberTransferTo" required>
                             <option value="" disabled>{{tr('chooseMember')}}</option>
                             <option v-for="member in memberTransferCandidates.filter(m=>m.userId!==memberTransferFrom)" :key="member.userId" :value="member.userId">{{member.user?.name || member.user?.email}}</option>
                         </select>
@@ -174,7 +175,7 @@ onMounted(()=>{if(canManageRoles.value)void workspace.loadGroupRoles();void work
                 <h2>{{tr('addTempMember')}}</h2>
                 <p class="field-help">{{tr('addTempMemberDesc')}}</p>
                 <form class="form-card" @submit.prevent="addTempMember">
-                    <label>{{tr('displayName')}}<input v-model="tempMemberName" required :placeholder="tr('addTempMember')"></label>
+                    <label :for="`${fieldId}-4`">{{tr('displayName')}}<input :id="`${fieldId}-4`" v-model="tempMemberName" required :placeholder="tr('addTempMember')"></label>
                     <button class="primary" :disabled="workspace.loading||!workspace.online" :title="workspace.online?'':tr('offlineActionDisabled')" type="submit">{{tr('addTempMember')}}</button>
                 </form>
             </div>
@@ -182,7 +183,7 @@ onMounted(()=>{if(canManageRoles.value)void workspace.loadGroupRoles();void work
                 <form ref="invitationForm" class="card form-card" @submit.prevent="invite">
                     <h2>{{tr('inviteMember')}}</h2>
                     <div v-if="bindTarget" class="notice inline">{{tr('bindingInviteNotice',{name:bindTarget.label})}} <button type="button" @click="bindTarget=undefined">{{tr('cancel')}}</button></div>
-                    <label>Email<input ref="invitationEmail" v-model="email" type="email" required placeholder="friend@example.com"></label>
+                    <label :for="`${fieldId}-5`">{{ tr('email') }}<input :id="`${fieldId}-5`" ref="invitationEmail" v-model="email" type="email" required autocomplete="email" :placeholder="tr('inviteEmailPlaceholder')"></label>
                     <button class="primary" :disabled="workspace.loading||!workspace.online" :title="workspace.online?'':tr('offlineActionDisabled')" type="submit">{{tr('sendInvitation')}}</button>
                 </form>
                 <div class="card invitations">
