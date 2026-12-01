@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -60,7 +61,7 @@ func (a *CollaborationAPI) create(e *core.RequestEvent) error {
 	if err := e.BindBody(&body); err != nil {
 		return fail(e, domain.ErrInvalid)
 	}
-	v, err := a.Service.CreateInvitationBinding(e.Request.Context(), authID(e), groupID(e), body.Email, body.TargetPlaceholderID)
+	v, err := a.Service.CreateInvitationBinding(invitationContext(e), authID(e), groupID(e), body.Email, body.TargetPlaceholderID)
 	if err != nil {
 		return fail(e, err)
 	}
@@ -80,11 +81,17 @@ func (a *CollaborationAPI) createTempMember(e *core.RequestEvent) error {
 	return ok(e, http.StatusCreated, v, nil)
 }
 func (a *CollaborationAPI) resend(e *core.RequestEvent) error {
-	v, err := a.Service.ResendInvitation(e.Request.Context(), authID(e), e.Request.PathValue("id"))
+	v, err := a.Service.ResendInvitation(invitationContext(e), authID(e), e.Request.PathValue("id"))
 	if err != nil {
 		return fail(e, err)
 	}
 	return ok(e, http.StatusOK, v, nil)
+}
+
+// invitationContext carries the inviter's language so an invitee without a
+// stored preference gets the email in the language the invite was sent from.
+func invitationContext(e *core.RequestEvent) context.Context {
+	return domain.WithRequestLocale(e.Request.Context(), e.Request.Header.Get("Accept-Language"))
 }
 func (a *CollaborationAPI) revoke(e *core.RequestEvent) error {
 	if err := a.Service.RevokeInvitation(e.Request.Context(), authID(e), e.Request.PathValue("id")); err != nil {

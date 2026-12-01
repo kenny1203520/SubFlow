@@ -2288,7 +2288,7 @@ func settlementReviewFrom(r *core.Record) (*domain.SettlementReview, error) {
 	return v, nil
 }
 func userFrom(r *core.Record) *domain.User {
-	return &domain.User{ID: r.Id, Email: r.Email(), Name: r.GetString("name"), Avatar: r.GetString("avatar"), Timezone: r.GetString("timezone"), DefaultCurrency: domain.Currency(r.GetString("default_currency")), SystemRoleID: r.GetString("system_role"), Placeholder: r.GetBool("placeholder"), LinkedUserID: r.GetString("linked_user_id")}
+	return &domain.User{ID: r.Id, Email: r.Email(), Name: r.GetString("name"), Avatar: r.GetString("avatar"), Timezone: r.GetString("timezone"), DefaultCurrency: domain.Currency(r.GetString("default_currency")), SystemRoleID: r.GetString("system_role"), Locale: r.GetString("locale"), Placeholder: r.GetBool("placeholder"), LinkedUserID: r.GetString("linked_user_id")}
 }
 
 func writeCategory(r *core.Record, v *domain.Category) {

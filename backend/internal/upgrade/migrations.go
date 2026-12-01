@@ -17,6 +17,7 @@ func Migrations(driver, setupURL string, setupLink *string) []Migration {
 		captchaProviderSettings(),
 		passwordResetSettings(),
 		usersCollectionRules(),
+		usersLocale(),
 	}
 }
 
