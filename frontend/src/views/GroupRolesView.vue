@@ -26,7 +26,7 @@ async function open(role?:AccessRole){
   Object.assign(form,{name:role?.name||'',category:role?.category||'',permissions:[...(role?.permissions||[])]})
   saveError.value='';nameError.value=''
   await nextTick()
-  editor.value?.scrollIntoView({block:'nearest'})
+  editor.value?.scrollIntoView?.({block:'nearest'})
   document.getElementById(nameId)?.focus()
 }
 function toggle(permission:string){form.permissions=form.permissions.includes(permission)?form.permissions.filter(value=>value!==permission):[...form.permissions,permission]}
