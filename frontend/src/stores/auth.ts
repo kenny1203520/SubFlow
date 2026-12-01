@@ -1,7 +1,7 @@
-﻿import { computed, ref } from 'vue'
+﻿import { computed, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { pb } from '../pocketbase'
-import { useI18n } from '../i18n'
+import { useI18n, type Locale } from '../i18n'
 import { ApiClient, ApiError } from '../api/client'
 import type { SystemAccess } from '../api/types'
 import { useToastStore } from './toast'
@@ -12,7 +12,7 @@ export class ProviderLinkedElsewhereError extends Error {}
 export type OAuthProviderInfo = { name: string; displayName?: string; logo?: string }
 
 export const useAuthStore = defineStore('auth', () => {
-  const { tr } = useI18n()
+  const { tr, locale } = useI18n()
   const record = ref(pb.authStore.record)
   const authToken = ref(pb.authStore.token)
   const authValid = ref(pb.authStore.isValid)
@@ -55,6 +55,7 @@ export const useAuthStore = defineStore('auth', () => {
     authValid.value = pb.authStore.isValid
     record.value = pb.authStore.record
     await refreshAccess()
+    void syncLocale()
     ready.value = true
   }
 
@@ -118,11 +119,21 @@ export const useAuthStore = defineStore('auth', () => {
     await refreshAccess(); ready.value = true
   }
 
-  async function updateProfile(input: { name: string; timezone: string; default_currency?: string }) {
+  async function updateProfile(input: { name?: string; timezone?: string; default_currency?: string; locale?: Locale }) {
     assertRuntimeReady()
     if (!record.value) throw new Error(tr('notSignedIn'))
     record.value = await pb.collection('users').update(record.value.id, input)
   }
+  // The profile locale picks the language of invitation and notification
+  // emails, so it follows the interface language. A failed sync is retried on
+  // the next sign-in or language change; it never blocks the UI.
+  let pendingLocale: Locale | undefined
+  async function syncLocale(next: Locale = locale.value) {
+    if (!authValid.value || !record.value || record.value.locale === next || pendingLocale === next || isMaintenanceBlocked()) return false
+    pendingLocale = next
+    try { await updateProfile({ locale: next }); return true } catch { return false } finally { if (pendingLocale === next) pendingLocale = undefined }
+  }
+  watch(() => authValid.value ? record.value?.id : undefined, id => { if (id) void syncLocale() })
   async function oauthProviders() { assertRuntimeReady(); const methods=await pb.collection('users').listAuthMethods(); return (methods.oauth2?.providers||[]) as OAuthProviderInfo[] }
   async function loginOAuth(provider:string) { assertRuntimeReady(); await pb.collection('users').authWithOAuth2({provider,createData:{timezone:Intl.DateTimeFormat().resolvedOptions().timeZone,default_currency:'TWD'}}); await refreshAccess() }
   // Calling authWithOAuth2 while already authenticated makes PocketBase link
@@ -167,5 +178,5 @@ export const useAuthStore = defineStore('auth', () => {
       return false
     } finally { signingOut.value = false }
   }
-  return { record, ready, authenticated, token, name, permissions, canAdminister, initialize, login, register, requestPasswordReset, requestOTP, requestMFAOTP, confirmPasswordReset, requestEmailChange, confirmEmailChange, loginOTP, updateProfile, oauthProviders, loginOAuth, linkOAuth, listLinkedProviders, unlinkProvider, refreshAccess, logout, signOut, signingOut }
+  return { record, ready, authenticated, token, name, permissions, canAdminister, initialize, login, register, requestPasswordReset, requestOTP, requestMFAOTP, confirmPasswordReset, requestEmailChange, confirmEmailChange, loginOTP, updateProfile, syncLocale, oauthProviders, loginOAuth, linkOAuth, listLinkedProviders, unlinkProvider, refreshAccess, logout, signOut, signingOut }
 })
