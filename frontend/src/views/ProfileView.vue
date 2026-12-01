@@ -150,10 +150,15 @@ async function toggleProvider(name: string) {
   gap: 10px;
 }
 
+/* A real basis lets the status pill and button wrap below the name instead of crushing it. */
+.profile-providers .grow {
+  flex: 1 1 10rem;
+}
+
 .profile-provider-name strong {
   min-width: 0;
   overflow: visible;
-  overflow-wrap: anywhere;
+  overflow-wrap: break-word;
   text-overflow: clip;
   white-space: normal;
 }
