@@ -150,7 +150,7 @@ const fieldId = useId()
 .notification-list li { min-inline-size: 0; }
 .notification-center :deep(.source-link) { color: var(--brand); text-decoration: underline; }
 .notification-center :deep(.button) { min-block-size: 40px; padding: .5rem .8rem; border: 1px solid var(--line-strong); border-radius: .55rem; background: var(--surface); color: var(--ink); cursor: pointer; }
-.notification-center :deep(.button.primary) { border-color: var(--brand); background: var(--brand); color: #fff; }
+.notification-center :deep(.button.primary) { border-color: var(--brand); background: var(--brand); color: var(--on-brand); }
 .notification-center :deep(.button:disabled) { cursor: not-allowed; opacity: .55; }
 .empty-state { display: grid; justify-items: center; gap: .7rem; padding: 2rem 1rem; text-align: center; }
 .empty-state h2 { margin: 0; font-size: 1.05rem; }

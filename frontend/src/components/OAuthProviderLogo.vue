@@ -30,7 +30,9 @@ const logoSource = computed(() => {
   flex: 0 0 28px;
   place-items: center;
   overflow: hidden;
+  border: 1px solid var(--line);
   border-radius: 7px;
+  /* Provider marks are drawn for a light tile, so it stays light in dark mode. */
   background: #fff;
 }
 
