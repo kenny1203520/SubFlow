@@ -127,7 +127,7 @@ func (s *Service) audit(ctx context.Context, actor, groupID, action, resource, r
 
 func (s *Service) auditWithEventID(ctx context.Context, eventID, actor, groupID, action, resource, resourceID, outcome string, summary ...string) error {
 	if len(s.AuditKey) == 0 {
-		return fmt.Errorf("audit signing key is unavailable")
+		return fmt.Errorf("%w: audit signing key is unavailable", domain.ErrAuditUnavailable)
 	}
 	summaryText := ""
 	if len(summary) > 0 {
@@ -153,7 +153,10 @@ func (s *Service) auditWithEventID(ctx context.Context, eventID, actor, groupID,
 	payload := strings.Join([]string{"v3", actor, groupID, action, resource, resourceID, outcome, summaryText, ip, userAgent}, "|")
 	mac := hmac.New(sha256.New, s.AuditKey)
 	_, _ = mac.Write([]byte(payload))
-	return s.Stores.Audits.Create(ctx, &domain.AuditLog{SourceEventID: eventID, ActorID: actor, GroupID: groupID, Scope: map[bool]string{true: "group", false: "system"}[groupID != ""], Action: action, Resource: resource, ResourceID: resourceID, Outcome: outcome, Summary: summaryText, IP: ip, UserAgent: userAgent, Hash: hex.EncodeToString(mac.Sum(nil))})
+	if err := s.Stores.Audits.Create(ctx, &domain.AuditLog{SourceEventID: eventID, ActorID: actor, GroupID: groupID, Scope: map[bool]string{true: "group", false: "system"}[groupID != ""], Action: action, Resource: resource, ResourceID: resourceID, Outcome: outcome, Summary: summaryText, IP: ip, UserAgent: userAgent, Hash: hex.EncodeToString(mac.Sum(nil))}); err != nil {
+		return fmt.Errorf("%w: %w", domain.ErrAuditUnavailable, err)
+	}
+	return nil
 }
 
 // RecordAudit lets focused application services share the central audit policy
