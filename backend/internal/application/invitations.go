@@ -154,31 +154,49 @@ func (s *CollaborationService) ListInvitations(ctx context.Context, userID, grou
 	return s.Base.Stores.Invitations.List(ctx, groupID, page)
 }
 func (s *CollaborationService) ResendInvitation(ctx context.Context, userID, id string) (*domain.Invitation, error) {
+	inv, plain, err := s.rotateInvitation(ctx, userID, id)
+	if err != nil {
+		groupID := ""
+		if inv != nil {
+			groupID = inv.GroupID
+		}
+		return nil, s.Base.auditedFailure(ctx, userID, groupID, "invitation.resent", "invitation", id, failureReason(err), err)
+	}
+	return s.deliver(ctx, inv, plain)
+}
+
+func (s *CollaborationService) rotateInvitation(ctx context.Context, userID, id string) (*domain.Invitation, string, error) {
 	inv, err := s.Base.Stores.Invitations.Get(ctx, id)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if err = s.Base.groupPermission(ctx, userID, inv.GroupID, "group.members.manage"); err != nil {
-		return nil, err
+		return inv, "", err
 	}
 	if inv.Status == domain.InvitationAccepted || inv.Status == domain.InvitationRevoked {
-		return nil, domain.ErrConflict
+		return inv, "", domain.ErrConflict
 	}
 	if _, err = s.publicApplicationURL(); err != nil {
-		return nil, err
+		return inv, "", err
 	}
 	plain, hash, err := domain.NewInvitationToken()
 	if err != nil {
-		return nil, err
+		return inv, "", err
 	}
 	inv.TokenHash = hash
 	inv.Status = domain.InvitationPending
 	inv.ExpiresAt = s.Base.Now().UTC().Add(7 * 24 * time.Hour)
 	inv.AcceptedBy = ""
-	if err = s.Base.Stores.Invitations.Update(ctx, inv); err != nil {
-		return nil, err
+	err = s.Base.Stores.Transactions.Within(ctx, func(tx context.Context) error {
+		if updateErr := s.Base.Stores.Invitations.Update(tx, inv); updateErr != nil {
+			return updateErr
+		}
+		return s.Base.audit(tx, userID, inv.GroupID, "invitation.resent", "invitation", inv.ID, "success", encodeAuditSummary(map[string]any{"email": inv.Email, "expires_on": inv.ExpiresAt.Format("2006-01-02")}, nil))
+	})
+	if err != nil {
+		return inv, "", err
 	}
-	return s.deliver(ctx, inv, plain)
+	return inv, plain, nil
 }
 func (s *CollaborationService) RevokeInvitation(ctx context.Context, userID, id string) error {
 	inv, err := s.Base.Stores.Invitations.Get(ctx, id)
@@ -222,26 +240,31 @@ func (s *CollaborationService) RevokeInvitation(ctx context.Context, userID, id 
 func (s *CollaborationService) AcceptInvitation(ctx context.Context, userID, token string) (*domain.Invitation, error) {
 	inv, err := s.Base.Stores.Invitations.GetByTokenHash(ctx, domain.HashInvitationToken(token))
 	if err != nil {
-		return nil, err
+		return nil, s.Base.auditedFailure(ctx, userID, "", "invitation.accepted", "invitation", "", failureReason(err), err)
 	}
 	return s.accept(ctx, userID, inv)
 }
 func (s *CollaborationService) accept(ctx context.Context, userID string, inv *domain.Invitation) (*domain.Invitation, error) {
 	now := s.Base.Now().UTC()
+	rejected := func(reason string, cause error) error {
+		return s.Base.auditedFailure(ctx, userID, inv.GroupID, "invitation.accepted", "invitation", inv.ID, reason, cause)
+	}
 	if inv.Status != domain.InvitationPending {
-		return nil, domain.ErrConflict
+		return nil, rejected("not_pending", domain.ErrConflict)
 	}
 	if !domain.InvitationUsable(*inv, now) {
 		inv.Status = domain.InvitationExpired
-		_ = s.Base.Stores.Invitations.Update(ctx, inv)
-		return nil, domain.ErrConflict
+		if err := s.Base.Stores.Invitations.Update(ctx, inv); err != nil {
+			return nil, rejected("expiry_update_failed", err)
+		}
+		return nil, rejected("expired", domain.ErrConflict)
 	}
 	user, err := s.Base.Stores.Users.Get(ctx, userID)
 	if err != nil {
-		return nil, err
+		return nil, rejected(failureReason(err), err)
 	}
 	if domain.NormalizeEmail(user.Email) != domain.NormalizeEmail(inv.Email) {
-		return nil, domain.ErrForbidden
+		return nil, rejected("email_mismatch", domain.ErrForbidden)
 	}
 	boundPlaceholderID := inv.TargetPlaceholderID
 	auditDetails := map[string]any{"email": inv.Email}
@@ -285,10 +308,7 @@ func (s *CollaborationService) accept(ctx context.Context, userID string, inv *d
 		return s.Base.audit(tx, userID, inv.GroupID, "invitation.accepted", "invitation", inv.ID, "success", encodeAuditSummary(auditDetails, nil))
 	})
 	if err != nil {
-		if auditErr := s.Base.audit(ctx, userID, inv.GroupID, "invitation.accepted", "invitation", inv.ID, "failure"); auditErr != nil {
-			return nil, domain.ErrAuditUnavailable
-		}
-		return nil, err
+		return nil, rejected(failureReason(err), err)
 	}
 	s.publish(ctx, "accepted", *inv)
 	s.publishNotification(ctx, "updated", userID, inv.GroupID, inv.ID)

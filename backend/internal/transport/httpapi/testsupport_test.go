@@ -107,6 +107,7 @@ func (f *apiFixture) factory() func(t testing.TB) *tests.TestApp {
 func (f *apiFixture) beforeTest() func(t testing.TB, app *tests.TestApp, e *core.ServeEvent) {
 	return func(t testing.TB, app *tests.TestApp, e *core.ServeEvent) {
 		(&httpapi.API{Service: f.service, Certificates: f.certificates}).RegisterRoutes(e)
+		(&httpapi.CollaborationAPI{Service: &application.CollaborationService{Base: f.service, Environment: "development", AppURL: "https://localhost:8080"}}).RegisterRoutes(e)
 	}
 }
 

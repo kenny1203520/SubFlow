@@ -127,7 +127,7 @@ func (s *Service) audit(ctx context.Context, actor, groupID, action, resource, r
 
 func (s *Service) auditWithEventID(ctx context.Context, eventID, actor, groupID, action, resource, resourceID, outcome string, summary ...string) error {
 	if len(s.AuditKey) == 0 {
-		return fmt.Errorf("audit signing key is unavailable")
+		return fmt.Errorf("%w: audit signing key is unavailable", domain.ErrAuditUnavailable)
 	}
 	summaryText := ""
 	if len(summary) > 0 {
@@ -153,7 +153,10 @@ func (s *Service) auditWithEventID(ctx context.Context, eventID, actor, groupID,
 	payload := strings.Join([]string{"v3", actor, groupID, action, resource, resourceID, outcome, summaryText, ip, userAgent}, "|")
 	mac := hmac.New(sha256.New, s.AuditKey)
 	_, _ = mac.Write([]byte(payload))
-	return s.Stores.Audits.Create(ctx, &domain.AuditLog{SourceEventID: eventID, ActorID: actor, GroupID: groupID, Scope: map[bool]string{true: "group", false: "system"}[groupID != ""], Action: action, Resource: resource, ResourceID: resourceID, Outcome: outcome, Summary: summaryText, IP: ip, UserAgent: userAgent, Hash: hex.EncodeToString(mac.Sum(nil))})
+	if err := s.Stores.Audits.Create(ctx, &domain.AuditLog{SourceEventID: eventID, ActorID: actor, GroupID: groupID, Scope: map[bool]string{true: "group", false: "system"}[groupID != ""], Action: action, Resource: resource, ResourceID: resourceID, Outcome: outcome, Summary: summaryText, IP: ip, UserAgent: userAgent, Hash: hex.EncodeToString(mac.Sum(nil))}); err != nil {
+		return fmt.Errorf("%w: %w", domain.ErrAuditUnavailable, err)
+	}
+	return nil
 }
 
 // RecordAudit lets focused application services share the central audit policy
@@ -440,7 +443,18 @@ func (s *Service) AssignSystemRole(ctx context.Context, userID, targetID, roleID
 	s.publishNotification(ctx, notice, "created")
 	return nil
 }
-func (s *Service) RecoverSystemAdmin(ctx context.Context, targetID string) error {
+func (s *Service) RecoverSystemAdmin(ctx context.Context, superuserID, targetID string) error {
+	if err := s.recoverSystemAdmin(ctx, superuserID, targetID); err != nil {
+		return s.auditedFailureDetails(ctx, "", "", "system_role.recovered", "user", targetID, map[string]any{"superuser_id": superuserID}, err)
+	}
+	return nil
+}
+
+func (s *Service) RecordAdminRecoveryRequestFailure(ctx context.Context, superuserID string) error {
+	return s.auditedFailureDetails(ctx, "", "", "system_role.recovered", "user", "", map[string]any{"reason": "invalid_request", "superuser_id": superuserID}, domain.ErrInvalid)
+}
+
+func (s *Service) recoverSystemAdmin(ctx context.Context, superuserID, targetID string) error {
 	settings, err := s.Stores.Settings.Get(ctx)
 	if err != nil {
 		return err
@@ -453,19 +467,22 @@ func (s *Service) RecoverSystemAdmin(ctx context.Context, targetID string) error
 		return err
 	}
 	for _, role := range roles {
-		if role.Key == "admin" {
-			count, e := s.Stores.Users.CountBySystemRole(ctx, role.ID)
-			if e != nil {
-				return e
-			}
-			if count > 0 {
-				return domain.ErrConflict
-			}
-			if err = s.Stores.Users.SetSystemRole(ctx, targetID, role.ID); err == nil {
-				s.audit(ctx, targetID, "", "system_role.recovered", "user", targetID, "success", encodeAuditSummary(map[string]any{"role": role.Name}, nil))
-			}
-			return err
+		if role.Key != "admin" {
+			continue
 		}
+		count, countErr := s.Stores.Users.CountBySystemRole(ctx, role.ID)
+		if countErr != nil {
+			return countErr
+		}
+		if count > 0 {
+			return domain.ErrConflict
+		}
+		return s.Stores.Transactions.Within(ctx, func(tx context.Context) error {
+			if setErr := s.Stores.Users.SetSystemRole(tx, targetID, role.ID); setErr != nil {
+				return setErr
+			}
+			return s.audit(tx, "", "", "system_role.recovered", "user", targetID, "success", encodeAuditSummary(map[string]any{"role": role.Name, "superuser_id": superuserID}, nil))
+		})
 	}
 	return domain.ErrNotFound
 }
@@ -626,8 +643,7 @@ func (s *Service) AssignGroupRole(ctx context.Context, userID, groupID, memberID
 	// owner permissions while Group.OwnerID (and CanManageGroup's enum
 	// check) still points at someone else.
 	if role.Key == "owner" {
-		s.audit(ctx, userID, groupID, "role.assigned", "membership", memberID, "failure", encodeAuditSummary(map[string]any{"role": role.Name}, nil))
-		return domain.ErrForbidden
+		return s.auditedFailureDetails(ctx, userID, groupID, "role.assigned", "membership", memberID, map[string]any{"role": role.Name}, domain.ErrForbidden)
 	}
 	target, err := s.Stores.Memberships.GetRole(ctx, groupID, memberID)
 	if err != nil {

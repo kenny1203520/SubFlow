@@ -447,7 +447,9 @@ func (s *Service) regeneratePostedOccurrences(ctx context.Context, subscription 
 		if updateErr := s.Stores.Subscriptions.UpdateOccurrence(ctx, &occurrence); updateErr != nil {
 			return updateErr
 		}
-		s.audit(ctx, userID, subscription.GroupID, "subscription.occurrence_regenerated", "expense", expense.ID, "success", occurrenceRegenerationSummary(&before, expense, occurrence.BillingAt))
+		if err = s.audit(ctx, userID, subscription.GroupID, "subscription.occurrence_regenerated", "expense", expense.ID, "success", occurrenceRegenerationSummary(&before, expense, occurrence.BillingAt)); err != nil {
+			return err
+		}
 	}
 	return nil
 }
