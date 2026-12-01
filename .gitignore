@@ -13,3 +13,8 @@ backend/subflow.exe
 *.log
 .release/
 .codeql/
+.claude/
+.claude-*/
+.codex-*/
+codeql-repo/
+.test-tmp/
