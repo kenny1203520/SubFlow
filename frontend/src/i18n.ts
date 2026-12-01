@@ -29,6 +29,13 @@ export function translate(target: Locale, key: TranslationKey, values?: Record<s
   return text.replace(/\{(\w+)\}/g, (_, name: string) => String(replacements[name] ?? ''))
 }
 
+/** Binary-based KB/MB with locale digits and unit names (e.g. "1.5 MB", "820 kB"). */
+export function formatFileSize(bytes: number, target: Locale) {
+  const kilobytes = Math.max(0, bytes) / 1024
+  const [value, unit] = kilobytes < 1024 ? [kilobytes, 'kilobyte'] : [kilobytes / 1024, 'megabyte']
+  return new Intl.NumberFormat(target, { style: 'unit', unit, unitDisplay: 'short', maximumFractionDigits: value < 10 ? 1 : 0 }).format(value)
+}
+
 watchEffect(() => {
   if (typeof document === 'undefined') return
   document.documentElement.lang = locale.value
@@ -59,7 +66,10 @@ export function useI18n() {
   function formatNumber(value: number, options?: Intl.NumberFormatOptions) {
     return new Intl.NumberFormat(locale.value, options).format(value)
   }
-  return { locale, t, tr, trMaybe, setLocale, formatDate, formatMonth, formatNumber }
+  function formatSize(bytes: number) {
+    return formatFileSize(bytes, locale.value)
+  }
+  return { locale, t, tr, trMaybe, setLocale, formatDate, formatMonth, formatNumber, formatSize }
 }
 
 export type { MessageKey }

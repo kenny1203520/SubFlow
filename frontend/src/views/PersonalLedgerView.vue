@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { localizeError } from '../api/errorMessage'
+import { formatMoney } from '../api/money'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import PersonalLedgerNav from '../components/PersonalLedgerNav.vue'
@@ -28,7 +29,7 @@ const date = computed(() => String(route.query.date || workspace.personalLedger?
 const ledger = computed(() => workspace.personalLedger)
 const items = computed(() => ledger.value?.items || [])
 function sourceLabel(item: { groupId?: string }) { return item.groupId ? workspace.groups.find(group => group.id === item.groupId)?.name || item.groupId : tr('privateRecord') }
-const money = (value: number, currency: Currency) => new Intl.NumberFormat(locale.value, { style: 'currency', currency, maximumFractionDigits: 2 }).format(value / 100)
+const money = (value: number, currency: Currency) => formatMoney(value, currency, locale.value)
 function statusLabel(status: string) { return tr(status === 'scheduled' ? 'scheduled' : status === 'failed' ? 'failed' : status === 'pending' ? 'pendingLedger' : 'recorded') }
 function resourceFor(item: LedgerItem) { if (item.kind === 'expense') return workspace.personalExpenses.find(value => value.id === item.recordId); if (item.kind === 'income') return workspace.personalIncomes.find(value => value.id === item.recordId); return workspace.personalSubscriptions.find(value => value.id === (item.subscriptionId || item.recordId)) }
 const editRecord = computed(() => editingItem.value ? resourceFor(editingItem.value) : undefined)

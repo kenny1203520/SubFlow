@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { localizeError } from '../api/errorMessage'
+import { formatMoney } from '../api/money'
 import { computed, onMounted, ref, watch } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
@@ -30,7 +31,7 @@ const timezone = computed(() => ledger.value?.timezone || group.value?.timezone 
 const currentDate = () => todayInput(timezone.value)
 
 function money(minor: number, currency: Currency) {
-  return new Intl.NumberFormat(locale.value, { style: 'currency', currency, maximumFractionDigits: 2 }).format(minor / 100)
+  return formatMoney(minor, currency, locale.value)
 }
 function statusLabel(status: string) {
   return tr(status === 'recorded' ? 'recorded' : status === 'scheduled' ? 'scheduled' : status === 'failed' ? 'failed' : 'pending')

@@ -10,6 +10,7 @@ import type { SharePage, ShareRecord } from '../api/types'
 import { useI18n } from '../i18n'
 import { ApiError } from '../api/client'
 import { localizeError } from '../api/errorMessage'
+import { formatMoney } from '../api/money'
 
 const route = useRoute()
 const router = useRouter()
@@ -50,7 +51,7 @@ const sectionTabs = computed(() => {
 
 function text(value: unknown) { return value == null ? '' : String(value) }
 function money(amount: unknown, currency: unknown) {
-  return new Intl.NumberFormat(locale.value, { style: 'currency', currency: text(currency) || 'TWD' }).format(Number(amount || 0) / 100)
+  return formatMoney(Number(amount || 0), text(currency) || 'TWD', locale.value)
 }
 function date(value: unknown) { return value ? formatDate(text(value)) : '' }
 function rangeLabel(value: unknown) {

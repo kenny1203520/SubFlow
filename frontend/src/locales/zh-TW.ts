@@ -115,6 +115,8 @@ shareAllRecords:"全部明細",shareBalances:"成員欠款",shareBalanceReceivab
 
   errorSubscriptionVersionMissing:'找不到此期適用的訂閱版本，請檢查訂閱設定。',
   errorSubscriptionSplitInvalid:'此期的分攤設定無效，請檢查成員與分攤比例。',
+
+  inviteEmailPlaceholder:'name@example.com',
 } as const
 
 export type MessageKey = keyof typeof zhTW

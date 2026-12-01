@@ -9,7 +9,7 @@ import AttachmentDropzone from './AttachmentDropzone.vue'
 import AttachmentPreviewContent from './AttachmentPreviewContent.vue'
 const props=defineProps<{targetType:string;targetId:string;billingAt?:string;online:boolean;disabled?:boolean;initialFiles?:File[]}>()
 const emit=defineEmits<{initialFilesHandled:[]}>()
-const auth=useAuthStore(),{tr}=useI18n(),api=new ApiClient(()=>auth.token,auth.logout)
+const auth=useAuthStore(),{tr,formatSize}=useI18n(),api=new ApiClient(()=>auth.token,auth.logout)
 const items=ref<Attachment[]>([]),access=ref({canRead:false,canUpload:false,canDelete:false,canRename:false,modificationRequiresReview:false}),limits=ref({maxSize:0,maxCount:0}),loading=ref(false),busy=ref(false),error=ref(''),progress=ref(0),preview=ref(''),previewType=ref(''),retryFiles=ref<File[]>([])
 const uploadedCount=ref(0),refreshError=ref(''),previewDialog=ref<HTMLDialogElement>()
 const panel=ref<HTMLElement>(),renameInput=ref<HTMLInputElement>(),renameId=ref(''),renameStem=ref(''),renameExtension=ref(''),renameError=ref(''),renameBusy=ref(false),renamedName=ref(''),previewName=ref('')
@@ -91,7 +91,7 @@ onBeforeUnmount(closePreview)
         </div>
       </template>
       <template v-else>
-        <button v-if="canPreviewAttachment(item.fileName,item.mediaType)" type="button" class="attachment-name" :title="item.fileName" @click="show(item)">{{item.fileName}}</button><span v-else class="attachment-name" :title="item.fileName">{{item.fileName}}</span><span>{{(item.size/1048576).toFixed(2)}} MB</span>
+        <button v-if="canPreviewAttachment(item.fileName,item.mediaType)" type="button" class="attachment-name" :title="item.fileName" @click="show(item)">{{item.fileName}}</button><span v-else class="attachment-name" :title="item.fileName">{{item.fileName}}</span><span>{{formatSize(item.size)}}</span>
         <button v-if="access.canRename" type="button" class="ghost" :data-rename-id="item.id" :disabled="disabled||busy||renameBusy||!!renameId" @click="startRename(item)">{{tr('attachmentRename')}}</button>
         <button type="button" class="ghost" @click="show(item,true)">{{tr('attachmentDownload')}}</button><button v-if="access.canDelete" type="button" class="ghost danger-text" :disabled="busy||renameBusy" @click="remove(item)">{{tr('remove')}}</button>
       </template>

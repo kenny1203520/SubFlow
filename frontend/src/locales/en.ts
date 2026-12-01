@@ -85,4 +85,6 @@ sharePasswordHelp:'Use at least 8 characters. You can show or hide the password 
 
   errorSubscriptionVersionMissing:'No subscription version applies to this period. Check the subscription settings.',
   errorSubscriptionSplitInvalid:'This period\'s split is invalid. Check the members and split amounts.',
+
+  inviteEmailPlaceholder:'name@example.com',
 }

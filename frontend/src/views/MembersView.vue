@@ -182,7 +182,7 @@ onMounted(()=>{if(canManageRoles.value)void workspace.loadGroupRoles();void work
                 <form ref="invitationForm" class="card form-card" @submit.prevent="invite">
                     <h2>{{tr('inviteMember')}}</h2>
                     <div v-if="bindTarget" class="notice inline">{{tr('bindingInviteNotice',{name:bindTarget.label})}} <button type="button" @click="bindTarget=undefined">{{tr('cancel')}}</button></div>
-                    <label>Email<input ref="invitationEmail" v-model="email" type="email" required placeholder="friend@example.com"></label>
+                    <label>{{ tr('email') }}<input ref="invitationEmail" v-model="email" type="email" required autocomplete="email" :placeholder="tr('inviteEmailPlaceholder')"></label>
                     <button class="primary" :disabled="workspace.loading||!workspace.online" :title="workspace.online?'':tr('offlineActionDisabled')" type="submit">{{tr('sendInvitation')}}</button>
                 </form>
                 <div class="card invitations">
