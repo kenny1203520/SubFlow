@@ -169,6 +169,7 @@ func main() {
 	}
 	app := pocketbase.New()
 	registerPocketBaseSettingsAudit(app, runtime.EncryptionKey)
+	registerUsersRecordAudit(app, runtime.EncryptionKey)
 	events := realtime.NewBus()
 	setupLink := registerUpgradeBootstrap(app, manager, "pocketbase", setupURL, runtime.EncryptionKey)
 	realtime.BindRecordEvents(app, events)

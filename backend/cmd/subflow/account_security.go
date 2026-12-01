@@ -102,6 +102,12 @@ func registerAccountSecurityRoutes(serve *core.ServeEvent, service *application.
 		if isUsersAuthRoute(path, "confirm-password-reset") || isUsersAuthRoute(path, "confirm-email-change") {
 			return auditNativeConfirmationFailure(event, service)
 		}
+		if isUsersAuthRoute(path, "request-verification") {
+			return auditNativeAuthRequest(event, service, "account.verification.request", "accepted")
+		}
+		if isUsersAuthRoute(path, "confirm-verification") {
+			return auditNativeAuthRequest(event, service, "account.verification.confirm", "success")
+		}
 		if isUsersAuthRoute(path, "auth-with-otp") {
 			return auditNativeAuthRequest(event, service, "user.login.otp", "success")
 		}
@@ -125,6 +131,11 @@ func registerAccountSecurityMailerAudit(app core.App, service *application.Servi
 	app.OnMailerRecordOTPSend("users").BindFunc(func(event *core.MailerRecordEvent) error {
 		err := event.Next()
 		recordAccountMailerResult(event, service, "user.login.otp.email", err)
+		return err
+	})
+	app.OnMailerRecordVerificationSend("users").BindFunc(func(event *core.MailerRecordEvent) error {
+		err := event.Next()
+		recordAccountMailerResult(event, service, "account.verification.email", err)
 		return err
 	})
 }
