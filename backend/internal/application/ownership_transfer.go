@@ -16,8 +16,7 @@ func (s *Service) CreateOwnershipTransfer(ctx context.Context, userID, groupID, 
 		return nil, err
 	}
 	if group.OwnerID != userID {
-		s.audit(ctx, userID, groupID, "ownership_transfer.created", "group", groupID, "failure", encodeAuditSummary(map[string]any{"to_user_id": toUserID}, nil))
-		return nil, domain.ErrForbidden
+		return nil, s.auditedFailureDetails(ctx, userID, groupID, "ownership_transfer.created", "group", groupID, map[string]any{"to_user_id": toUserID}, domain.ErrForbidden)
 	}
 	if toUserID == "" || toUserID == userID {
 		return nil, domain.ErrInvalid
@@ -71,8 +70,7 @@ func (s *Service) RespondOwnershipTransfer(ctx context.Context, userID, id strin
 		return nil, domain.ErrConflict
 	}
 	if transfer.ToUserID != userID {
-		s.audit(ctx, userID, transfer.GroupID, "ownership_transfer.responded", "ownership_transfer", id, "failure")
-		return nil, domain.ErrForbidden
+		return nil, s.auditedFailure(ctx, userID, transfer.GroupID, "ownership_transfer.responded", "ownership_transfer", id, "not_target", domain.ErrForbidden)
 	}
 	if !accept {
 		transfer.Status = domain.OwnershipTransferDeclined
@@ -166,8 +164,7 @@ func (s *Service) CancelOwnershipTransfer(ctx context.Context, userID, id string
 		return domain.ErrConflict
 	}
 	if transfer.FromUserID != userID {
-		s.audit(ctx, userID, transfer.GroupID, "ownership_transfer.cancelled", "ownership_transfer", id, "failure")
-		return domain.ErrForbidden
+		return s.auditedFailure(ctx, userID, transfer.GroupID, "ownership_transfer.cancelled", "ownership_transfer", id, "not_initiator", domain.ErrForbidden)
 	}
 	transfer.Status = domain.OwnershipTransferCancelled
 	err = s.Stores.Transactions.Within(ctx, func(tx context.Context) error {
