@@ -1174,7 +1174,7 @@ func (a *API) register(e *core.RequestEvent) error {
 		return fail(e, domain.ErrInvalid)
 	}
 	if err := a.Service.VerifyCaptcha(e.Request.Context(), domain.CaptchaFlowRegister, value.CaptchaToken, e.RealIP()); err != nil {
-		return fail(e, domain.ErrForbidden)
+		return fail(e, a.Service.RecordRegistrationFailure(e.Request.Context(), "captcha_failed", domain.ErrForbidden))
 	}
 	created, err := a.Service.Register(e.Request.Context(), value)
 	if err != nil {
@@ -1844,7 +1844,7 @@ func (a *API) recoverSystemAdmin(e *core.RequestEvent) error {
 	if e.BindBody(&body) != nil || body.UserID == "" {
 		return fail(e, domain.ErrInvalid)
 	}
-	if err := a.Service.RecoverSystemAdmin(e.Request.Context(), body.UserID); err != nil {
+	if err := a.Service.RecoverSystemAdmin(e.Request.Context(), authID(e), body.UserID); err != nil {
 		return fail(e, err)
 	}
 	return noContent(e)
