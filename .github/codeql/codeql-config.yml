@@ -1,4 +1,7 @@
 paths-ignore:
+  - .claude/**
+  - .claude-*/**
+  - .codex-*/**
   - .codex-pr70-sonar/**
   - .codeql/**
   - .release/**

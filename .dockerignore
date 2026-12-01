@@ -15,3 +15,9 @@ backend/db
 frontend/test-results
 frontend/playwright-report
 frontend/coverage
+.claude
+.claude-*
+.codex-*
+.codeql
+.test-tmp
+codeql-repo
