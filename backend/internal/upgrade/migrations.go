@@ -16,6 +16,7 @@ func Migrations(driver, setupURL string, setupLink *string) []Migration {
 		settlementApprovals(),
 		captchaProviderSettings(),
 		passwordResetSettings(),
+		usersCollectionRules(),
 	}
 }
 

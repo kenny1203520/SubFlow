@@ -336,8 +336,10 @@ func newAccountSecurityHarness(t *testing.T, resetEnabled bool) *accountSecurity
 	}
 	setupLink := ""
 	migrations := upgrade.Migrations("pocketbase", "https://subflow.example.test", &setupLink)
-	if err := migrations[len(migrations)-1].Up(app); err != nil {
-		t.Fatal(err)
+	for _, migration := range migrations[1:] {
+		if err := migration.Up(app); err != nil {
+			t.Fatal(err)
+		}
 	}
 	settings, err := app.FindFirstRecordByFilter(pbadapter.CollectionSystemSettings, "key='primary'", nil)
 	if err != nil {
