@@ -11,6 +11,7 @@
 - Locked `system_role`, `placeholder`, `linked_user_id` and password changes on the native users collection, restricted direct account creation to OAuth sign-up, limited account deletion to superusers, and audited native user writes and email verification.
 - Required sign-in for the TLS certificate routes so anonymous requests can no longer write audit rows.
 - Audited rejected PocketBase batch requests (`batch.rejected`) and each users sub-request a failed batch rolled back.
+- Audited every rejected group and system role update, delete and assignment, successful native users creation (`account.created.native`, batched too), and rejected native record writes on other collections (`record.{created,updated,deleted}.native`).
 
 ### Added
 
