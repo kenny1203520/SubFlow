@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+import { scrollBehavior } from './scrollBehavior'
 import { pb } from './pocketbase'
 import AuthView from './views/AuthView.vue'
 import DashboardView from './views/DashboardView.vue'
@@ -68,7 +69,7 @@ export const routes: RouteRecordRaw[] = [
   { path: '/:pathMatch(.*)*', name: 'not-found', component: NotFoundView },
 ]
 
-export const router = createRouter({ history: createWebHistory(), routes })
+export const router = createRouter({ history: createWebHistory(), routes, scrollBehavior })
 router.beforeEach(async to => {
   if (to.name === 'setup') return true
   if (!to.meta.public && !pb.authStore.isValid) return { name: 'auth', query: { redirect: to.fullPath } }

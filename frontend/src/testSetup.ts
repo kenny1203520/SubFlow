@@ -4,3 +4,5 @@ if (typeof HTMLDialogElement !== 'undefined') {
   HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) { this.setAttribute('open', '') }
   HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) { this.removeAttribute('open') }
 }
+// jsdom does not scroll; the router's scrollBehavior calls scrollTo on navigation.
+if (typeof window !== 'undefined') window.scrollTo = () => {}
