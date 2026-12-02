@@ -117,10 +117,6 @@ func permitsAll(actor, requested []string) bool {
 	return true
 }
 
-func (s *Service) roleAuditFailure(ctx context.Context, actor, groupID, action, resourceID, reason string) error {
-	return s.audit(ctx, actor, groupID, action, "role", resourceID, "failure", encodeAuditSummary(map[string]any{"reason": reason}, nil))
-}
-
 func (s *Service) audit(ctx context.Context, actor, groupID, action, resource, resourceID, outcome string, summary ...string) error {
 	return s.auditWithEventID(ctx, "", actor, groupID, action, resource, resourceID, outcome, summary...)
 }
@@ -382,18 +378,22 @@ func (s *Service) updateSystemRole(ctx context.Context, userID string, value dom
 	return current, nil
 }
 func (s *Service) DeleteSystemRole(ctx context.Context, userID, id string) error {
+	if err := s.deleteSystemRole(ctx, userID, id); err != nil {
+		return s.auditedFailure(ctx, userID, "", "system_role.deleted", "role", id, failureReason(err), err)
+	}
+	return nil
+}
+
+func (s *Service) deleteSystemRole(ctx context.Context, userID, id string) error {
 	if err := s.systemPermission(ctx, userID, "system.roles.manage"); err != nil {
-		if auditErr := s.roleAuditFailure(ctx, userID, "", "system_role.deleted", id, "missing_manage_permission"); auditErr != nil {
-			return auditErr
-		}
-		return err
+		return withReason("missing_manage_permission", err)
 	}
 	role, err := s.Stores.Roles.Get(ctx, "system", id)
 	if err != nil {
 		return err
 	}
 	if role.Protected {
-		return domain.ErrForbidden
+		return withReason("protected_role", domain.ErrForbidden)
 	}
 	return s.Stores.Transactions.Within(ctx, func(tx context.Context) error {
 		if deleteErr := s.Stores.Roles.Delete(tx, "system", id); deleteErr != nil {
@@ -402,12 +402,17 @@ func (s *Service) DeleteSystemRole(ctx context.Context, userID, id string) error
 		return s.audit(tx, userID, "", "system_role.deleted", "system_role", id, "success", encodeAuditSummary(map[string]any{"name": role.Name, "key": role.Key}, nil))
 	})
 }
+
 func (s *Service) AssignSystemRole(ctx context.Context, userID, targetID, roleID string) error {
+	if err := s.assignSystemRole(ctx, userID, targetID, roleID); err != nil {
+		return s.auditedFailure(ctx, userID, "", "system_role.assigned", "user", targetID, failureReason(err), err)
+	}
+	return nil
+}
+
+func (s *Service) assignSystemRole(ctx context.Context, userID, targetID, roleID string) error {
 	if err := s.systemPermission(ctx, userID, "system.users.assign"); err != nil {
-		if auditErr := s.roleAuditFailure(ctx, userID, "", "system_role.assigned", targetID, "missing_assign_permission"); auditErr != nil {
-			return auditErr
-		}
-		return err
+		return withReason("missing_assign_permission", err)
 	}
 	role, err := s.Stores.Roles.Get(ctx, "system", roleID)
 	if err != nil {
@@ -422,10 +427,7 @@ func (s *Service) AssignSystemRole(ctx context.Context, userID, targetID, roleID
 	}
 	actorPermissions, permissionErr := s.SystemPermissions(ctx, userID)
 	if permissionErr != nil || !permitsAll(actorPermissions, filterRolePermissions("system", role.Permissions)) {
-		if auditErr := s.roleAuditFailure(ctx, userID, "", "system_role.assigned", targetID, "permission_not_delegable"); auditErr != nil {
-			return auditErr
-		}
-		return domain.ErrForbidden
+		return withReason("permission_not_delegable", domain.ErrForbidden)
 	}
 	var notice *domain.Notification
 	if err := s.Stores.Transactions.Within(ctx, func(tx context.Context) error {
@@ -546,35 +548,39 @@ func (s *Service) createGroupRole(ctx context.Context, userID string, value doma
 	return &value, nil
 }
 func (s *Service) UpdateGroupRole(ctx context.Context, userID string, value domain.Role) (*domain.Role, error) {
+	role, groupID, err := s.updateGroupRole(ctx, userID, value)
+	if err != nil {
+		return nil, s.auditedFailure(ctx, userID, groupID, "role.updated", "role", value.ID, failureReason(err), err)
+	}
+	return role, nil
+}
+
+// updateGroupRole also returns the role's group once it is known, so a
+// failure row lands in that group's audit trail.
+func (s *Service) updateGroupRole(ctx context.Context, userID string, value domain.Role) (*domain.Role, string, error) {
 	current, err := s.Stores.Roles.Get(ctx, "group", value.ID)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if err = s.groupPermission(ctx, userID, current.GroupID, "group.roles.manage"); err != nil {
-		if auditErr := s.roleAuditFailure(ctx, userID, current.GroupID, "role.updated", current.ID, "missing_manage_permission"); auditErr != nil {
-			return nil, auditErr
-		}
-		return nil, err
+		return nil, current.GroupID, withReason("missing_manage_permission", err)
 	}
 	if current.Protected {
-		return nil, domain.ErrForbidden
+		return nil, current.GroupID, withReason("protected_role", domain.ErrForbidden)
 	}
 	if !validRolePermissions("group", value.Permissions) {
-		return nil, domain.ErrInvalid
+		return nil, current.GroupID, domain.ErrInvalid
 	}
 	actorPermissions, permissionErr := s.GroupPermissions(ctx, userID, current.GroupID)
 	if permissionErr != nil || !permitsAll(actorPermissions, addedPermissions(current.Permissions, value.Permissions)) {
-		if auditErr := s.roleAuditFailure(ctx, userID, current.GroupID, "role.updated", current.ID, "permission_not_delegable"); auditErr != nil {
-			return nil, auditErr
-		}
-		return nil, domain.ErrForbidden
+		return nil, current.GroupID, withReason("permission_not_delegable", domain.ErrForbidden)
 	}
 	before := *current
 	current.Name = strings.TrimSpace(value.Name)
 	current.Category = strings.TrimSpace(value.Category)
 	current.Permissions = value.Permissions
 	if current.Name == "" {
-		return nil, domain.ErrInvalid
+		return nil, current.GroupID, domain.ErrInvalid
 	}
 	var groupRoleChanges changeSet
 	groupRoleChanges.addString("name", before.Name, current.Name)
@@ -586,60 +592,67 @@ func (s *Service) UpdateGroupRole(ctx context.Context, userID string, value doma
 		}
 		return s.audit(tx, userID, current.GroupID, "role.updated", "group_role", current.ID, "success", encodeAuditSummary(nil, groupRoleChanges))
 	}); err != nil {
-		return nil, err
+		return nil, current.GroupID, err
 	}
-	return current, nil
+	return current, current.GroupID, nil
 }
+
 func (s *Service) DeleteGroupRole(ctx context.Context, userID, id string) error {
+	if groupID, err := s.deleteGroupRole(ctx, userID, id); err != nil {
+		return s.auditedFailure(ctx, userID, groupID, "role.deleted", "role", id, failureReason(err), err)
+	}
+	return nil
+}
+
+func (s *Service) deleteGroupRole(ctx context.Context, userID, id string) (string, error) {
 	current, err := s.Stores.Roles.Get(ctx, "group", id)
 	if err != nil {
-		return err
+		return "", err
 	}
 	if err = s.groupPermission(ctx, userID, current.GroupID, "group.roles.manage"); err != nil {
-		if auditErr := s.roleAuditFailure(ctx, userID, current.GroupID, "role.deleted", current.ID, "missing_manage_permission"); auditErr != nil {
-			return auditErr
-		}
-		return err
+		return current.GroupID, withReason("missing_manage_permission", err)
 	}
 	if current.Protected {
-		return domain.ErrForbidden
+		return current.GroupID, withReason("protected_role", domain.ErrForbidden)
 	}
 	members, err := s.groupMemberships(ctx, current.GroupID)
 	if err != nil {
-		return err
+		return current.GroupID, err
 	}
 	for _, m := range members {
 		if m.RoleID == id {
-			return domain.ErrConflict
+			return current.GroupID, withReason("role_in_use", domain.ErrConflict)
 		}
 	}
-	return s.Stores.Transactions.Within(ctx, func(tx context.Context) error {
+	return current.GroupID, s.Stores.Transactions.Within(ctx, func(tx context.Context) error {
 		if deleteErr := s.Stores.Roles.Delete(tx, "group", id); deleteErr != nil {
 			return deleteErr
 		}
 		return s.audit(tx, userID, current.GroupID, "role.deleted", "group_role", id, "success", encodeAuditSummary(map[string]any{"name": current.Name, "key": current.Key}, nil))
 	})
 }
+
 func (s *Service) AssignGroupRole(ctx context.Context, userID, groupID, memberID, roleID string) error {
+	if err := s.assignGroupRole(ctx, userID, groupID, memberID, roleID); err != nil {
+		return s.auditedFailure(ctx, userID, groupID, "role.assigned", "membership", memberID, failureReason(err), err)
+	}
+	return nil
+}
+
+func (s *Service) assignGroupRole(ctx context.Context, userID, groupID, memberID, roleID string) error {
 	if err := s.groupPermission(ctx, userID, groupID, "group.roles.manage"); err != nil {
-		if auditErr := s.roleAuditFailure(ctx, userID, groupID, "role.assigned", memberID, "missing_manage_permission"); auditErr != nil {
-			return auditErr
-		}
-		return err
+		return withReason("missing_manage_permission", err)
 	}
 	role, err := s.Stores.Roles.Get(ctx, "group", roleID)
 	if err != nil {
 		return err
 	}
 	if role.GroupID != groupID {
-		return domain.ErrInvalid
+		return withReason("role_group_mismatch", domain.ErrInvalid)
 	}
 	actorPermissions, permissionErr := s.GroupPermissions(ctx, userID, groupID)
 	if permissionErr != nil || !permitsAll(actorPermissions, filterRolePermissions("group", role.Permissions)) {
-		if auditErr := s.roleAuditFailure(ctx, userID, groupID, "role.assigned", memberID, "permission_not_delegable"); auditErr != nil {
-			return auditErr
-		}
-		return domain.ErrForbidden
+		return withReason("permission_not_delegable", domain.ErrForbidden)
 	}
 	// The protected "owner" group_roles record can only ever be held by
 	// exactly one member, and only via the ownership-transfer flow
@@ -649,14 +662,14 @@ func (s *Service) AssignGroupRole(ctx context.Context, userID, groupID, memberID
 	// owner permissions while Group.OwnerID (and CanManageGroup's enum
 	// check) still points at someone else.
 	if role.Key == "owner" {
-		return s.auditedFailureDetails(ctx, userID, groupID, "role.assigned", "membership", memberID, map[string]any{"role": role.Name}, domain.ErrForbidden)
+		return withReason("owner_role_reserved", domain.ErrForbidden)
 	}
 	target, err := s.Stores.Memberships.GetRole(ctx, groupID, memberID)
 	if err != nil {
 		return err
 	}
 	if target == domain.RoleOwner {
-		return domain.ErrForbidden
+		return withReason("target_is_owner", domain.ErrForbidden)
 	}
 	return s.Stores.Transactions.Within(ctx, func(tx context.Context) error {
 		if updateErr := s.Stores.Memberships.UpdateRole(tx, groupID, memberID, roleID); updateErr != nil {
@@ -665,6 +678,7 @@ func (s *Service) AssignGroupRole(ctx context.Context, userID, groupID, memberID
 		return s.audit(tx, userID, groupID, "role.assigned", "membership", memberID, "success", encodeAuditSummary(map[string]any{"role": role.Name}, nil))
 	})
 }
+
 func (s *Service) ListGroupAudit(ctx context.Context, userID, groupID string, query ports.AuditQuery) (ports.Page[domain.AuditLog], error) {
 	if err := s.groupPermission(ctx, userID, groupID, "group.audit.read"); err != nil {
 		return ports.Page[domain.AuditLog]{}, err

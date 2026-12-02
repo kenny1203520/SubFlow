@@ -19,8 +19,9 @@ import (
 	"subflow/internal/application"
 )
 
-// Native users-record writes (PATCH/DELETE /api/collections/users/records/{id})
-// bypass /api/subflow/v1, so their audit rows are written here. The record
+// Native users-record writes (POST /api/collections/users/records and
+// PATCH/DELETE /api/collections/users/records/{id}) bypass /api/subflow/v1,
+// so their audit rows are written here. The record
 // hooks write the success row in the same transaction as the change; the
 // router middleware records failures that PocketBase rejected before the
 // hooks ran (access rules, missing record, malformed body).
@@ -55,6 +56,9 @@ type usersRecordAuditSummary struct {
 }
 
 func registerUsersRecordAudit(app core.App, encryptionKey string) {
+	app.OnRecordCreateRequest("users").BindFunc(func(event *core.RecordRequestEvent) error {
+		return auditUsersRecordWrite(event, encryptionKey, auditActionNativeCreate)
+	})
 	app.OnRecordUpdateRequest("users").BindFunc(func(event *core.RecordRequestEvent) error {
 		return auditUsersRecordWrite(event, encryptionKey, auditActionProfileUpdated)
 	})
@@ -70,11 +74,13 @@ func registerUsersRecordAudit(app core.App, encryptionKey string) {
 			if event.Request.Method == http.MethodPost && strings.Trim(event.Request.URL.Path, "/") == "api/batch" {
 				return auditBatchRejection(event, encryptionKey)
 			}
-			action, targetID, ok := usersRecordRoute(event)
-			if !ok {
-				return event.Next()
+			if action, targetID, ok := usersRecordRoute(event); ok {
+				return auditUsersRecordRejection(event, encryptionKey, action, targetID)
 			}
-			return auditUsersRecordRejection(event, encryptionKey, action, targetID)
+			if action, collection, targetID, ok := nativeRecordWriteRoute(event); ok {
+				return auditNativeRecordRejection(event, encryptionKey, action, collection, targetID)
+			}
+			return event.Next()
 		})
 		return serve.Next()
 	})
@@ -95,7 +101,8 @@ func auditUsersRecordWrite(event *core.RecordRequestEvent, encryptionKey, action
 		if err := event.Next(); err != nil {
 			return err
 		}
-		if err := writeUsersAudit(ctx, tx, encryptionKey, actorID, action, targetID, "success", summary); err != nil {
+		// A create has no id until it is saved.
+		if err := writeUsersAudit(ctx, tx, encryptionKey, actorID, action, event.Record.Id, "success", summary); err != nil {
 			successAuditErr = err
 			return err
 		}
@@ -118,56 +125,56 @@ func auditUsersRecordWrite(event *core.RecordRequestEvent, encryptionKey, action
 }
 
 func auditUsersRecordRejection(event *core.RequestEvent, encryptionKey, action, targetID string) error {
-	originalResponse := event.Response
-	buffered := httptest.NewRecorder()
-	event.Response = buffered
-	requestErr := event.Next()
-	event.Response = originalResponse
-	handled, _ := event.Get(usersAuditHandledKey).(bool)
-	if !handled && (requestErr != nil || buffered.Code >= http.StatusBadRequest) {
-		collection, _ := event.App.FindCachedCollectionByNameOrId("users")
-		summary := usersAuditSummary(event, collection, pocketBaseFailureClass(requestErr, buffered.Code))
-		_, _, actorID := pocketBaseAuditActor(event)
-		if err := writeUsersAudit(usersAuditContext(event), event.App, encryptionKey, actorID, action, targetID, "failure", summary); err != nil {
-			event.App.Logger().Error("users record audit write failed", "action", action, "reason", "audit_write_failed")
-			return event.InternalServerError("Account change audit could not be written.", errors.Join(requestErr, err))
+	return auditRejectedRequest(event, "Account change audit could not be written.", func(requestErr error, code int) error {
+		if handled, _ := event.Get(usersAuditHandledKey).(bool); handled {
+			return nil
 		}
-	}
-	if requestErr != nil {
-		return requestErr
-	}
-	replayResponse(originalResponse, buffered)
-	return nil
+		collection, _ := event.App.FindCachedCollectionByNameOrId("users")
+		summary := usersAuditSummary(event, collection, pocketBaseFailureClass(requestErr, code))
+		_, _, actorID := pocketBaseAuditActor(event)
+		return writeUsersAudit(usersAuditContext(event), event.App, encryptionKey, actorID, action, targetID, "failure", summary)
+	})
 }
 
 // auditBatchRejection writes the failure rows for a batch that PocketBase
 // refused or whose transaction rolled back.
 func auditBatchRejection(event *core.RequestEvent, encryptionKey string) error {
+	return auditRejectedRequest(event, "Batch audit could not be written.", func(requestErr error, code int) error {
+		summary := usersAuditSummary(event, nil, pocketBaseFailureClass(requestErr, code))
+		_, _, actorID := pocketBaseAuditActor(event)
+		ctx := usersAuditContext(event)
+		if err := writeAudit(ctx, event.App, encryptionKey, actorID, auditActionBatchRejected, "batch", "", "failure", summary); err != nil {
+			return err
+		}
+		failedIndex, failedClass := batchFailedRequest(requestErr)
+		targets, _ := event.Get(usersBatchTargetsKey).([]usersBatchTarget)
+		for _, target := range targets {
+			targetSummary := usersRecordAuditSummary{ActorType: summary.ActorType, ActorID: summary.ActorID, FailureClass: "batch_rolled_back"}
+			if target.index == failedIndex {
+				targetSummary.FailureClass = failedClass
+			}
+			if err := writeUsersAudit(ctx, event.App, encryptionKey, actorID, target.action, target.targetID, "failure", targetSummary); err != nil {
+				return err
+			}
+		}
+		return nil
+	})
+}
+
+// auditRejectedRequest runs the rest of the chain against a buffered
+// response and calls writeFailure when PocketBase rejected the request. A
+// failure row that cannot be written turns the response into a 500 rather
+// than letting the rejection go unrecorded.
+func auditRejectedRequest(event *core.RequestEvent, auditFailedMessage string, writeFailure func(requestErr error, code int) error) error {
 	originalResponse := event.Response
 	buffered := httptest.NewRecorder()
 	event.Response = buffered
 	requestErr := event.Next()
 	event.Response = originalResponse
 	if requestErr != nil || buffered.Code >= http.StatusBadRequest {
-		summary := usersAuditSummary(event, nil, pocketBaseFailureClass(requestErr, buffered.Code))
-		_, _, actorID := pocketBaseAuditActor(event)
-		ctx := usersAuditContext(event)
-		err := writeAudit(ctx, event.App, encryptionKey, actorID, auditActionBatchRejected, "batch", "", "failure", summary)
-		failedIndex, failedClass := batchFailedRequest(requestErr)
-		targets, _ := event.Get(usersBatchTargetsKey).([]usersBatchTarget)
-		for _, target := range targets {
-			if err != nil {
-				break
-			}
-			targetSummary := usersRecordAuditSummary{ActorType: summary.ActorType, ActorID: summary.ActorID, FailureClass: "batch_rolled_back"}
-			if target.index == failedIndex {
-				targetSummary.FailureClass = failedClass
-			}
-			err = writeUsersAudit(ctx, event.App, encryptionKey, actorID, target.action, target.targetID, "failure", targetSummary)
-		}
-		if err != nil {
-			event.App.Logger().Error("batch audit write failed", "reason", "audit_write_failed")
-			return event.InternalServerError("Batch audit could not be written.", errors.Join(requestErr, err))
+		if err := writeFailure(requestErr, buffered.Code); err != nil {
+			event.App.Logger().Error("rejected request audit write failed", "path", event.Request.URL.Path, "reason", "audit_write_failed")
+			return event.InternalServerError(auditFailedMessage, errors.Join(requestErr, err))
 		}
 	}
 	if requestErr != nil {
@@ -284,7 +291,7 @@ func writeUsersAudit(ctx context.Context, app core.App, encryptionKey, actorID, 
 	return writeAudit(ctx, app, encryptionKey, actorID, action, "user", targetID, outcome, summary)
 }
 
-func writeAudit(ctx context.Context, app core.App, encryptionKey, actorID, action, resource, targetID, outcome string, summary usersRecordAuditSummary) error {
+func writeAudit(ctx context.Context, app core.App, encryptionKey, actorID, action, resource, targetID, outcome string, summary any) error {
 	encoded, err := json.Marshal(summary)
 	if err != nil {
 		return err

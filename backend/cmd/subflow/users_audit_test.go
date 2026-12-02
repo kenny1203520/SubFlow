@@ -298,3 +298,64 @@ func TestUsersVerificationRequestIsAudited(t *testing.T) {
 		t.Fatalf("verification request audits = %#v", logs)
 	}
 }
+
+func superuserToken(t *testing.T, h *usersAuditHarness) string {
+	t.Helper()
+	admin := createSettingsAuditAuthRecord(t, h.app, core.CollectionNameSuperusers, "users-create-admin@example.test")
+	token, err := admin.NewAuthToken()
+	if err != nil {
+		t.Fatal(err)
+	}
+	return token
+}
+
+func requireNativeCreateSuccess(t *testing.T, h *usersAuditHarness, email, password string) {
+	t.Helper()
+	created, err := h.app.FindAuthRecordByEmail("users", email)
+	if err != nil {
+		t.Fatalf("native create stored no user: %v", err)
+	}
+	logs := h.audits(t, auditActionNativeCreate)
+	if len(logs) != 1 || logs[0].Outcome != "success" || logs[0].ResourceID != created.Id || !strings.Contains(logs[0].Summary, "pocketbase_superuser") || !strings.Contains(logs[0].Summary, `"passwordSubmitted":true`) {
+		t.Fatalf("native create audit = %#v", logs)
+	}
+	for _, secret := range []string{password, email} {
+		if strings.Contains(logs[0].Summary, secret) {
+			t.Fatalf("native create audit leaked %q: %s", secret, logs[0].Summary)
+		}
+	}
+}
+
+func TestUsersSuperuserNativeCreateIsAudited(t *testing.T) {
+	h := newUsersAuditHarness(t)
+	body := map[string]any{"email": "created@example.test", "password": "created-password-1234", "passwordConfirm": "created-password-1234", "name": "Created"}
+	if response := h.do(http.MethodPost, "/api/collections/users/records", body, superuserToken(t, h)); response.Code != http.StatusOK {
+		t.Fatalf("superuser create = %d %s", response.Code, response.Body.String())
+	}
+	requireNativeCreateSuccess(t, h, "created@example.test", "created-password-1234")
+}
+
+func TestUsersBatchNativeCreateIsAudited(t *testing.T) {
+	h := newUsersAuditHarness(t)
+	enableBatch(t, h)
+	create := map[string]any{"method": http.MethodPost, "url": "/api/collections/users/records", "body": map[string]any{"email": "batched@example.test", "password": "batched-password-1234", "passwordConfirm": "batched-password-1234"}}
+	if response := h.do(http.MethodPost, "/api/batch", batchBody(create), superuserToken(t, h)); response.Code != http.StatusOK {
+		t.Fatalf("batch create = %d %s", response.Code, response.Body.String())
+	}
+	requireNativeCreateSuccess(t, h, "batched@example.test", "batched-password-1234")
+}
+
+func TestUsersNativeCreateRollsBackWhenAuditCannotBeWritten(t *testing.T) {
+	h := newUsersAuditHarness(t)
+	token := superuserToken(t, h)
+	h.app.OnRecordCreateExecute(pbadapter.CollectionAuditLogs).BindFunc(func(*core.RecordEvent) error {
+		return errors.New("audit store unavailable")
+	})
+	body := map[string]any{"email": "unaudited@example.test", "password": "unaudited-password-1234", "passwordConfirm": "unaudited-password-1234"}
+	if response := h.do(http.MethodPost, "/api/collections/users/records", body, token); response.Code != http.StatusInternalServerError {
+		t.Fatalf("unaudited create = %d %s", response.Code, response.Body.String())
+	}
+	if _, err := h.app.FindAuthRecordByEmail("users", "unaudited@example.test"); err == nil {
+		t.Fatal("create was kept without an audit row")
+	}
+}
