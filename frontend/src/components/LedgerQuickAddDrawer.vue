@@ -94,7 +94,7 @@ watch(() => props.open, async open => {
   if (!personal.value && workspace.currentGroupId !== props.groupId && props.groupId) await workspace.selectGroup(props.groupId)
   if (props.editRecord) loadRecord(props.editRecord)
   else {
-    if (!canExpense.value && canIncome.value) mode.value = 'income'
+    if (!canExpense.value) mode.value = canIncome.value ? 'income' : 'subscription'
     reset()
   }
   await loadCategories()

@@ -1,5 +1,5 @@
 // @vitest-environment jsdom
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { nextTick, reactive } from 'vue'
 import { describe, expect, it, vi } from 'vitest'
 
@@ -9,7 +9,7 @@ const workspace = reactive({
   groupPermissions: [] as string[], members: [{ userId: 'u1', user: { name: 'Owner' } }, { userId: 'u2', user: { name: 'Member' } }],
   settlements: [{ id: 'st1', groupId: 'g1', fromUserId: 'u2', toUserId: 'u1', createdBy: 'u2', amountMinor: 100, currency: 'TWD', baseCurrency: 'TWD', baseAmountMinor: 100, exchangeRate: '1', exchangeRateDate: '', settledOn: '2026-08-01T00:00:00Z', notes: 'Dinner reimbursement', createdAt: '', updatedAt: '' }],
   settlementsMeta: { page: 1, perPage: 25, totalItems: 1, totalPages: 1 }, loading: false, localizedError: '',
-  refreshDashboard: vi.fn(async () => {}), loadSettlementsPage: vi.fn(async () => {}), updateSettlement: vi.fn(async () => true), addSettlement: vi.fn(async () => true), deleteSettlement: vi.fn(async () => {}),
+  refreshDashboard: vi.fn(async () => true), loadSettlementsPage: vi.fn(async () => {}), updateSettlement: vi.fn(async () => true), addSettlement: vi.fn(async () => true), deleteSettlement: vi.fn(async () => {}),
 })
 
 vi.mock('vue-router', () => ({ useRoute: () => route, useRouter: () => ({ replace: vi.fn(async () => {}) }) }))
@@ -60,5 +60,36 @@ describe('DashboardView settlement permissions', () => {
     await nextTick()
     expect(wrapper.findAll('button[aria-label="edit"]')).toHaveLength(1)
     expect(wrapper.findAll('button[aria-label="delete"]')).toHaveLength(1)
+  })
+})
+
+describe('DashboardView loading states', () => {
+  const stubs = { RouterLink: true, MoneyValue: true, EmptyState: true, SyncBadge: true, AppDrawer: true, ConfirmDialog: true, BaseCombobox: true, MonthNav: true, Pagination: true, PageSizeSelect: true, SettlementFilterBar: true }
+  it('shows a load failure as an alert whose retry loads the dashboard again', async () => {
+    workspace.localizedError = 'Network down'
+    workspace.refreshDashboard.mockResolvedValueOnce(false)
+    const wrapper = mount(DashboardView, { global: { stubs } })
+    await flushPromises()
+    const alert = wrapper.get('.resource-error')
+    expect(alert.attributes('role')).toBe('alert')
+    expect(alert.text()).toContain('Network down')
+    expect(wrapper.find('empty-state-stub[title="noSummary"]').exists()).toBe(false)
+    const calls = workspace.refreshDashboard.mock.calls.length
+    await alert.get('button').trigger('click')
+    await flushPromises()
+    expect(workspace.refreshDashboard).toHaveBeenCalledTimes(calls + 1)
+    expect(wrapper.find('.resource-error').exists()).toBe(false)
+    workspace.localizedError = ''
+  })
+
+  it('announces loading while the dashboard request is pending', async () => {
+    let finish: (value: boolean) => void = () => {}
+    workspace.refreshDashboard.mockImplementationOnce(() => new Promise<boolean>(resolve => { finish = resolve }))
+    const wrapper = mount(DashboardView, { global: { stubs } })
+    await flushPromises()
+    expect(wrapper.get('[role="status"]').text()).toBe('loading')
+    finish(true)
+    await flushPromises()
+    expect(wrapper.find('p[role="status"]').exists()).toBe(false)
   })
 })

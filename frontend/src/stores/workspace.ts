@@ -350,7 +350,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   async function refreshPersonal(scope: 'personal'|'all' = 'personal', month = '') {
     const userId = auth.record?.id
-    await run(async () => {
+    return run(async () => {
       try {
         if (!online.value) throw new ApiError(0, 'network_error', 'offline')
         const perPage = defaultPageSize.value
@@ -404,10 +404,9 @@ export const useWorkspaceStore = defineStore('workspace', () => {
   async function refreshDashboard(scope: 'personal'|'group'|'all', groupId: string, month: string) {
     if (scope === 'group') {
       if (groupId) await selectGroup(groupId)
-      await run(async () => { summary.value = (await api.get<DashboardSummary>(`/dashboard?scope=group&groupId=${encodeURIComponent(groupId)}&month=${encodeURIComponent(month)}`)).data }, 'dashboard', false)
-      return
+      return run(async () => { summary.value = (await api.get<DashboardSummary>(`/dashboard?scope=group&groupId=${encodeURIComponent(groupId)}&month=${encodeURIComponent(month)}`)).data }, 'dashboard', false)
     }
-    await refreshPersonal(scope, month)
+    return refreshPersonal(scope, month)
   }
 
   // SSE events arrive individually, but a single mutation on the server can
