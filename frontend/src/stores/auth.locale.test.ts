@@ -58,6 +58,22 @@ describe('profile locale sync', () => {
     wrapper.unmount()
   })
 
+  it('opens the language picker as a labelled modal that Escape closes back to the trigger', async () => {
+    const wrapper = mount(LanguageSwitcher, { attachTo: document.body })
+    const trigger = wrapper.find<HTMLButtonElement>('button.language-trigger').element
+    trigger.focus()
+    await wrapper.find('button.language-trigger').trigger('click')
+    await flushPromises()
+    const dialog = document.body.querySelector('dialog')!
+    expect(document.getElementById(dialog.getAttribute('aria-labelledby')!)?.textContent).toBe(useI18n().t.value.chooseLanguage)
+    expect(document.activeElement).toBe(dialog.querySelector('input'))
+    dialog.dispatchEvent(new Event('cancel', { cancelable: true }))
+    await flushPromises()
+    expect(document.body.querySelector('dialog')).toBeNull()
+    expect(document.activeElement).toBe(trigger)
+    wrapper.unmount()
+  })
+
   it('does nothing while signed out and survives a failed update', async () => {
     const fetcher = vi.fn().mockRejectedValue(new TypeError('offline'))
     vi.stubGlobal('fetch', fetcher)
