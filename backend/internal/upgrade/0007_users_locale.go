@@ -10,7 +10,7 @@ import (
 
 const (
 	UsersLocaleID       = "0007_users_locale"
-	UsersLocaleChecksum = "sha256:4d0ddd4d906d27eb4efadd48ba3062402f895a309f5231e29ea53a86742ad1fc"
+	UsersLocaleChecksum = "sha256:21ab7a4c360c01f4a3ad5ba2ccdf7f6dff4505a8b049972cfe837eea8846289d"
 )
 
 // usersLocale adds the optional email-language preference. Existing users

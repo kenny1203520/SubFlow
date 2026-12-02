@@ -8,7 +8,7 @@ import (
 
 const (
 	UsersCollectionRulesID       = "0006_users_collection_rules"
-	UsersCollectionRulesChecksum = "sha256:a1ee66b11b795e1574d11a54242c61765f30a5f0890b8f85007bb014ccc44f4d"
+	UsersCollectionRulesChecksum = "sha256:f8b48beac27e2e8ccafa4600e6c77f6f21579eec15d6d17653cf93afb9e50823"
 )
 
 // usersPrivilegedFieldsGuard rejects any request body that names a field only
