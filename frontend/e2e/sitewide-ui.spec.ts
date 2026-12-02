@@ -51,9 +51,13 @@ test('actionable home and primary navigation stay usable on mobile', async ({ pa
 
   await page.setViewportSize({ width: 390, height: 844 })
   await expectNoHorizontalOverflow(page)
+  // The navigation is pinned to the bottom of the layout viewport. WebKit's
+  // mobile emulation keeps that viewport at the device height after a resize,
+  // so compare against clientHeight rather than the requested 844px.
   const navBounds = await navigation.boundingBox()
   expect(navBounds).not.toBeNull()
-  expect(navBounds!.y + navBounds!.height).toBeGreaterThanOrEqual(800)
+  const layoutViewportBottom = await page.evaluate(() => document.documentElement.clientHeight)
+  expect(Math.abs(navBounds!.y + navBounds!.height - layoutViewportBottom)).toBeLessThanOrEqual(1)
   await navigation.getByRole('link', { name: 'More' }).click()
   await expect(page).toHaveURL(/\/more$/)
   await expect(page.getByRole('heading', { name: 'More', exact: true })).toBeVisible()
@@ -65,7 +69,9 @@ test('actionable home and primary navigation stay usable on mobile', async ({ pa
 })
 
 test('all application routes render on desktop and narrow screens', async ({ page }, testInfo) => {
-  test.setTimeout(120_000)
+  // 30 routes x 6 widths. WebKit runs the same steps about 3.5x slower than
+  // Chromium (measured from a trace: no single step stalls), so it gets more time.
+  test.setTimeout(testInfo.project.name.startsWith('webkit') ? 300_000 : 120_000)
   const prefix = randomUUID()
   const originalExpense = `E2E expense original ${prefix}`
   const updatedExpense = `E2E expense updated ${prefix}`
