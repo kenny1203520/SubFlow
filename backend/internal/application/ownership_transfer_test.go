@@ -2,6 +2,7 @@ package application_test
 
 import (
 	"context"
+	"errors"
 	"testing"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
@@ -93,7 +94,7 @@ func TestAssignGroupRoleCannotGrantOwnerRoleToSecondMember(t *testing.T) {
 	f := newOwnershipFixture(t)
 	ctx := context.Background()
 	ownerRoleID := f.roleIDByKey(t, "owner")
-	if err := f.service.AssignGroupRole(ctx, f.ownerID, f.groupID, f.memberID, ownerRoleID); err != domain.ErrForbidden {
+	if err := f.service.AssignGroupRole(ctx, f.ownerID, f.groupID, f.memberID, ownerRoleID); !errors.Is(err, domain.ErrForbidden) {
 		t.Fatalf("expected assigning the owner role via AssignGroupRole to be forbidden, got %v", err)
 	}
 	role, err := f.stores.Memberships.GetRole(ctx, f.groupID, f.memberID)
@@ -197,7 +198,7 @@ func TestOwnershipTransferAcceptMovesOwnershipAndSwapsRoles(t *testing.T) {
 	// The old owner can no longer grant the owner role away (they aren't
 	// even a manager anymore), and the new owner can't either, since only
 	// the transfer flow itself is allowed to move it.
-	if err = f.service.AssignGroupRole(ctx, f.memberID, f.groupID, f.otherID, ownerRoleID); err != domain.ErrForbidden {
+	if err = f.service.AssignGroupRole(ctx, f.memberID, f.groupID, f.otherID, ownerRoleID); !errors.Is(err, domain.ErrForbidden) {
 		t.Fatalf("expected the new owner to be unable to grant the owner role via AssignGroupRole, got %v", err)
 	}
 }
