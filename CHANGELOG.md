@@ -6,6 +6,8 @@
 
 ## [Unreleased]
 
+## [0.2.0-rc.1] - 2026-12-02
+
 ### Security
 
 - Locked `system_role`, `placeholder`, `linked_user_id` and password changes on the native users collection, restricted direct account creation to OAuth sign-up, limited account deletion to superusers, and audited native user writes and email verification.
