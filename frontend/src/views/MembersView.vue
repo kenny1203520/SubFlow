@@ -96,7 +96,8 @@ const fieldId = useId()
         <div class="two-column">
             <div class="card">
                 <h2>{{tr('groupMembers')}}</h2>
-                <div v-if="workspace.members.length" class="rows">
+                <div v-if="workspace.groupErrors.members" class="resource-error" role="alert"><p>{{ workspace.groupErrors.members }}</p><button class="ghost" @click="workspace.refreshGroup()" type="button">{{tr('retry')}}</button></div>
+                <div v-else-if="workspace.members.length" class="rows">
                     <div v-for="member in workspace.members" :key="member.id" class="row">
                         <div class="avatar">{{ (member.user?.name || member.user?.email || '?').slice(0,
                             1).toUpperCase() }}</div>

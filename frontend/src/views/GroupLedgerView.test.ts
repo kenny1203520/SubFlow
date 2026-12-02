@@ -33,3 +33,16 @@ describe('GroupLedgerView add record', () => {
     }
   })
 })
+
+describe('GroupLedgerView load failure', () => {
+  it('shows the error as an alert with a retry that reloads the ledger', async () => {
+    workspace.refreshGroupLedger.mockRejectedValueOnce(new Error('boom'))
+    const wrapper = await view([])
+    const alert = wrapper.get('[role="alert"]')
+    const calls = workspace.refreshGroupLedger.mock.calls.length
+    await alert.get('button').trigger('click')
+    await flushPromises()
+    expect(workspace.refreshGroupLedger).toHaveBeenCalledTimes(calls + 1)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+  })
+})

@@ -32,6 +32,8 @@ const viewerTimezone=computed(()=>auth.record?.timezone||Intl.DateTimeFormat().r
 const scope=ref<Scope>('personal')
 const month=ref(todayInput(viewerTimezone.value).slice(0,7))
 const selectedGroup=ref('')
+const loading=ref(false)
+const loadError=ref('')
 const settlementOpen=ref(false)
 const settlementError=ref('')
 const settlementNotice=ref('')
@@ -77,7 +79,8 @@ async function syncFromRoute(){
   month.value=/^\d{4}-\d{2}$/.test(String(route.query.month||''))?String(route.query.month):todayInput(viewerTimezone.value).slice(0,7)
   selectedGroup.value=nestedGroup.value||String(route.query.groupId||workspace.groups[0]?.id||'')
   if(scope.value==='group'&&!selectedGroup.value){scope.value='personal'}
-  await workspace.refreshDashboard(scope.value,selectedGroup.value,month.value)
+  loading.value=true;loadError.value=''
+  try{if(!await workspace.refreshDashboard(scope.value,selectedGroup.value,month.value)){loadError.value=workspace.localizedError;return}}finally{loading.value=false}
   // refreshDashboard's own settlement fetch (via refreshGroup) always uses the
   // plain default sort/perPage -- reload with the filter bar's current
   // sort/page/perPage so a filtered/sorted view survives a dashboard refresh.
@@ -133,9 +136,11 @@ const fieldId = useId()
     <MonthNav :model-value="month" @update:model-value="value=>updateQuery({month:value})" />
     <div class="toolbar-timezone"><small>{{tr('yourTimezone',{timezone:timezoneLabel(viewerTimezone)})}}</small><small v-if="accountingGroup">{{tr('groupTimezoneValue',{timezone:timezoneLabel(accountingGroup.timezone)})}}</small></div>
   </div>
+  <div v-if="loadError" class="resource-error" role="alert"><p>{{loadError}}</p><button class="ghost" type="button" :disabled="loading" @click="syncFromRoute">{{tr('retry')}}</button></div>
+  <p v-else-if="loading" class="empty-inline" role="status">{{tr('loading')}}</p>
   <p v-if="summary?.incomeCurrencyRepairIds?.length" role="status" class="notice danger">{{tr('incomeCurrencyRepair')}}</p>
   <div v-if="summary?.currencies?.length" class="currency-sections"><section v-for="item in summary.currencies" :key="item.currency" class="currency-panel"><header><strong>{{currencyLabel(item.currency)}}</strong><span>{{formatMonth(month)}}</span></header><div class="metric-strip metric-strip-wide"><article v-if="!summary.incomeCurrencyRepairIds?.length"><small>{{tr('beneficialIncome')}}</small><MoneyValue :amount="item.beneficialIncomeMinor || 0" :currency="item.currency" /></article><article v-if="!summary.incomeCurrencyRepairIds?.length"><small>{{tr('receivedIncome')}}</small><MoneyValue :amount="item.receivedIncomeMinor || 0" :currency="item.currency" /></article><article><small>{{tr('cashOutflow')}}</small><MoneyValue :amount="item.cashOutflowMinor" :currency="item.currency" /></article><article><small>{{tr('personalShare')}}</small><MoneyValue :amount="item.personalShareMinor" :currency="item.currency" /></article><article><small>{{tr('reimbursable')}}</small><MoneyValue :amount="item.reimbursableMinor" :currency="item.currency" /></article><article><small>{{tr('monthlySubscription')}}</small><MoneyValue :amount="item.monthlySubscriptionMinor" :currency="item.currency" /></article><article><small>{{tr('personalMonthlySubscription')}}</small><MoneyValue :amount="item.personalMonthlySubscriptionMinor" :currency="item.currency" /></article><article><small>{{tr('activeSubscriptions')}}</small><strong>{{item.activeSubscriptions}}</strong></article></div></section></div>
-  <EmptyState v-else :title="tr('noSummary')" :description="tr('noUpcomingDesc')" />
+  <EmptyState v-else-if="!loading&&!loadError" :title="tr('noSummary')" :description="tr('noUpcomingDesc')" />
   <div class="dashboard-grid"><section class="card"><div class="card-title"><h2>{{tr('upcoming')}}</h2><RouterLink :to="actionSubscriptions">{{tr('manageSubscriptions')}} →</RouterLink></div><div v-if="summary?.upcoming?.length" class="data-list"><article v-for="item in summary.upcoming" :key="item.id" class="data-row"><div class="service-icon">{{item.name.slice(0,1)}}</div><div class="grow timezone-date"><strong>{{item.name}}</strong><small>{{viewerDate(item.nextBilling)}} · {{tr((item.lifecycleStatus||item.status) as 'active')}}</small><small v-if="item.groupId">{{originalTime(item.nextBilling,item.groupId)}}</small></div><span class="money"><MoneyValue :amount="item.amountMinor" :currency="item.currency" /><small v-if="upcomingShare(item)!==undefined">{{tr('personalShare')}}: <MoneyValue :amount="upcomingShare(item)!" :currency="item.currency" /></small></span></article></div><EmptyState v-else :title="tr('noUpcoming')" :description="tr('noUpcomingDesc')" /></section>
     <section v-if="scope==='group'" class="card"><div class="card-title"><div><h2>{{tr('balanceAsOfMonth')}}</h2><p class="setting-description">{{tr('balanceAsOfMonthDesc',{month:formatMonth(month)})}}</p></div></div><div v-if="summary?.balances?.length" class="data-list"><article v-for="balance in summary.balances" :key="balance.userId" class="data-row"><div class="avatar">{{(workspace.members.find(m=>m.userId===balance.userId)?.user?.name||'?').slice(0,1)}}</div><div class="grow"><strong>{{workspace.members.find(m=>m.userId===balance.userId)?.user?.name||tr('unnamedMember')}}</strong><small>{{balance.amountMinor>0?tr('receivable'):balance.amountMinor<0?tr('payable'):tr('settled')}}</small></div><MoneyValue :amount="Math.abs(balance.amountMinor)" :currency="workspace.currentGroup?.currency" /></article></div><EmptyState v-else :title="tr('noBalances')" :description="tr('settled')" /></section>
   </div>

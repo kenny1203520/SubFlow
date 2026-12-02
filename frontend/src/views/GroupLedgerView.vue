@@ -100,7 +100,7 @@ watch(() => route.query.date, value => {
       </div>
       <button v-if="canAdd" class="primary" @click="quickAdd=true" type="button">+ {{ tr('addRecord') }}</button>
     </header>
-    <p v-if="loadError" class="notice danger">{{ loadError }}</p>
+    <div v-if="loadError" class="resource-error" role="alert"><p>{{ loadError }}</p><button class="ghost" type="button" :disabled="loading" @click="load">{{ tr('retry') }}</button></div>
     <LedgerDateNav :date="date" :timezone="timezone" :today="currentDate()" :loading="loading" @change="setDate" />
     <p v-if="loading" class="empty-inline">{{ tr('processing') }}</p>
     <section v-if="ledger" class="ledger-summary-grid">
