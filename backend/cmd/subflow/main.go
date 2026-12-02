@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"os/signal"
@@ -34,6 +35,21 @@ func setupStartupNotice(link string) string {
 		return ""
 	}
 	return fmt.Sprintf("\n\033[1;97;42m  FIRST-RUN SETUP REQUIRED  \033[0m\n\033[1;32m╔══════════════════════════════════════════════════════════════╗\n║ Open this one-time setup link in your browser:               ║\n╚══════════════════════════════════════════════════════════════╝\033[0m\n\033[1;97m%s\033[0m\n", link)
+}
+
+// withSetupNoticeAfterBanner prints the one-time setup link after PocketBase's
+// own "Server started" banner, the last startup output, so later log lines
+// cannot push it out of view. With the banner disabled it prints immediately.
+func withSetupNoticeAfterBanner(e *core.ServeEvent, notice func() string, out io.Writer) {
+	previous := e.StartBannerFunc
+	if previous == nil {
+		_, _ = io.WriteString(out, notice())
+		return
+	}
+	e.StartBannerFunc = func(baseURL string) {
+		previous(baseURL)
+		_, _ = io.WriteString(out, notice())
+	}
 }
 
 func main() {
@@ -246,7 +262,7 @@ func main() {
 		}}).RegisterRoutes(e)
 		(&httpapi.CollaborationAPI{Service: &application.CollaborationService{Base: base, Events: events, Mailer: &mailer.Native{App: e.App}, Environment: runtime.Environment, ApplicationURL: func() string { return e.App.Settings().Meta.AppURL }}}).RegisterRoutes(e)
 		web.Register(e)
-		fmt.Print(setupStartupNotice(*setupLink))
+		withSetupNoticeAfterBanner(e, func() string { return setupStartupNotice(*setupLink) }, os.Stdout)
 		if err := manager.Complete(func() error {
 			return upgrade.ReconcileDurableEvents(context.Background(), e.App, "pocketbase", manager.Dir, runtime.EncryptionKey)
 		}); err != nil {
