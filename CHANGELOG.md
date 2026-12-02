@@ -25,6 +25,9 @@
 
 ### Fixed
 
+- Printed the first-run setup link after the server banner so later startup output no longer hides it, and issued a new one-time link on every start until setup completes, which invalidates the previous link.
+- Showed a retryable error on the admin page when the access check itself fails, separate from the no-permission message.
+- Made the WebKit layout e2e wait for the viewport resize to render before measuring, which removes the intermittent 320px topbar overflow reading.
 - Defined the missing translation keys, type-checked translation keys and localized backend error codes instead of showing raw messages.
 - Fixed zero-decimal currency amounts on ledgers and share pages.
 - Associated every form label with its control, announced errors to assistive technology and used theme tokens for notices in dark mode.
