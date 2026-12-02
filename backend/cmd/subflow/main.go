@@ -18,6 +18,7 @@ import (
 	_ "ganigeorgiev.com/pocketbase/pocketbase/migrations"
 
 	"subflow/internal/adapters"
+	pbadapter "subflow/internal/adapters/pocketbase"
 	"subflow/internal/application"
 	"subflow/internal/config"
 	"subflow/internal/domain"
@@ -262,7 +263,16 @@ func main() {
 		}}).RegisterRoutes(e)
 		(&httpapi.CollaborationAPI{Service: &application.CollaborationService{Base: base, Events: events, Mailer: &mailer.Native{App: e.App}, Environment: runtime.Environment, ApplicationURL: func() string { return e.App.Settings().Meta.AppURL }}}).RegisterRoutes(e)
 		web.Register(e)
-		withSetupNoticeAfterBanner(e, func() string { return setupStartupNotice(*setupLink) }, os.Stdout)
+		if *setupLink == "" {
+				// Migrations only issue the link on a fresh database; until setup
+				// completes, every later start issues a new one.
+				link, linkErr := pbadapter.IssueSetupLink(e.App, setupURL)
+				if linkErr != nil {
+					return linkErr
+				}
+				*setupLink = link
+			}
+			withSetupNoticeAfterBanner(e, func() string { return setupStartupNotice(*setupLink) }, os.Stdout)
 		if err := manager.Complete(func() error {
 			return upgrade.ReconcileDurableEvents(context.Background(), e.App, "pocketbase", manager.Dir, runtime.EncryptionKey)
 		}); err != nil {
