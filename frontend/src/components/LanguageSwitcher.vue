@@ -35,7 +35,7 @@ function close() { open.value = false; query.value = '' }; function choose(value
                             aria-hidden="true">
                             <circle cx="11" cy="11" r="6" />
                             <path d="m16 16 4 4" />
-                        </svg><input :id="searchInputId" v-model="query" autofocus :placeholder="t.searchLanguage"></label>
+                        </svg><input :id="searchInputId" v-model="query" data-initial-focus :placeholder="t.searchLanguage"></label>
                     <div v-if="matches.length" class="language-options"><button v-for="item in matches" :key="item.code"
                             type="button" :class="{ selected: locale === item.code }"
                             :aria-pressed="locale === item.code" @click="choose(item.code)"><span

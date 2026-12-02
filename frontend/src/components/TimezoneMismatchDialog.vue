@@ -12,5 +12,5 @@ const id=useId()
   <h2 :id="`${id}-title`">{{tr('timezoneMismatchTitle')}}</h2>
   <p :id="`${id}-description`">{{tr('timezoneMismatchSaved',{timezone:timezoneLabel(savedTimezone)})}}</p>
   <p>{{tr('timezoneMismatchCurrent',{timezone:timezoneLabel(currentTimezone)})}}</p>
-  <div class="form-actions"><button class="ghost" @click="emit('later')" type="button">{{tr('later')}}</button><button class="primary" autofocus @click="emit('update')" type="button">{{tr('updateTimezone')}}</button></div>
+  <div class="form-actions"><button class="ghost" @click="emit('later')" type="button">{{tr('later')}}</button><button class="primary" data-initial-focus @click="emit('update')" type="button">{{tr('updateTimezone')}}</button></div>
 </section></BaseDialog></template>

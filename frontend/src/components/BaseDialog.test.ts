@@ -17,7 +17,7 @@ const Host = defineComponent({
     const open = ref(false)
     return () => [
       h('button', { id: 'trigger', onClick: () => { open.value = true } }, 'Open'),
-      h(BaseDialog, { open: open.value, dismissible: props.dismissible, 'aria-labelledby': 'title', onClose: () => { open.value = false } }, () => [h('h2', { id: 'title' }, 'Title'), h('input', { autofocus: true })]),
+      h(BaseDialog, { open: open.value, dismissible: props.dismissible, 'aria-labelledby': 'title', onClose: () => { open.value = false } }, () => [h('h2', { id: 'title' }, 'Title'), h('input', { 'data-initial-focus': true })]),
     ]
   },
 })
@@ -31,7 +31,7 @@ async function openFromTrigger(props: Record<string, unknown> = {}) {
 }
 
 describe('BaseDialog', () => {
-  it('opens as a labelled modal and focuses its autofocus control', async () => {
+  it('opens as a labelled modal and focuses its data-initial-focus control', async () => {
     await openFromTrigger()
     expect(dialog()?.hasAttribute('open')).toBe(true)
     expect(dialog()?.getAttribute('aria-modal')).toBe('true')

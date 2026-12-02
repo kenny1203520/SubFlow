@@ -14,7 +14,7 @@ watch(() => props.open, async open => {
     previousFocus = document.activeElement instanceof HTMLElement ? document.activeElement : undefined
     await nextTick()
     if (!dialog.value?.open) dialog.value?.showModal()
-    dialog.value?.querySelector<HTMLElement>('[autofocus]')?.focus()
+    dialog.value?.querySelector<HTMLElement>('[data-initial-focus]')?.focus()
   } else {
     dialog.value?.close()
     restoreFocus()
