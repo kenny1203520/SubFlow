@@ -5,7 +5,9 @@ import { createMemoryHistory, createRouter } from 'vue-router'
 import AdminView from './AdminView.vue'
 import { locale } from '../i18n'
 
-vi.mock('../stores/auth', () => ({ useAuthStore: () => ({ token: 'test-token', logout: vi.fn(), permissions: ['system.settings.manage', 'system.roles.manage', 'system.users.assign', 'system.audit.read'] }) }))
+const allPermissions = ['system.settings.manage', 'system.roles.manage', 'system.users.assign', 'system.audit.read']
+const auth = vi.hoisted(() => ({ token: 'test-token', logout: () => {}, permissions: [] as string[], accessCheckFailed: false, refreshAccess: async () => {} }))
+vi.mock('../stores/auth', () => ({ useAuthStore: () => auth }))
 vi.mock('../stores/workspace', () => ({ useWorkspaceStore: () => ({ currencies: [] }) }))
 
 function response(data: unknown, status = 200) {
@@ -20,7 +22,7 @@ async function render(path = '/admin/notification-emails') {
   return wrapper
 }
 
-beforeEach(() => { locale.value = 'en' })
+beforeEach(() => { locale.value = 'en'; Object.assign(auth, { permissions: [...allPermissions], accessCheckFailed: false, refreshAccess: async () => {} }) })
 afterEach(() => vi.unstubAllGlobals())
 
 describe('admin notification email states', () => {
@@ -106,6 +108,48 @@ describe('admin HTTPS certificate settings', () => {
     const certificateInput = wrapper.find<HTMLInputElement>('input[name="certificate"]')
     expect(wrapper.find(`label[for="${certificateInput.attributes('id')}"]`).text()).toContain('Certificate chain (PEM)')
     expect(fetch).toHaveBeenCalledTimes(2)
+    wrapper.unmount()
+  })
+})
+
+describe('admin access states', () => {
+  it('offers a retry when the access check failed instead of reporting no access', async () => {
+    Object.assign(auth, { permissions: [], accessCheckFailed: true })
+    auth.refreshAccess = vi.fn(async () => { Object.assign(auth, { permissions: [...allPermissions], accessCheckFailed: false }) })
+    const fetch = vi.fn().mockResolvedValue(response([]))
+    vi.stubGlobal('fetch', fetch)
+    const wrapper = await render('/admin/roles')
+    const alert = wrapper.find('[role="alert"]')
+    expect(alert.text()).toContain('Admin access could not be checked.')
+    expect(wrapper.text()).not.toContain('You do not have system administration access.')
+    expect(fetch).not.toHaveBeenCalled()
+    await alert.find('button').trigger('click')
+    await flushPromises()
+    expect(auth.refreshAccess).toHaveBeenCalledTimes(1)
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(fetch.mock.calls[0]?.[0]).toBe('/api/subflow/v1/system/roles')
+    wrapper.unmount()
+  })
+
+  it('keeps the error state while the retried check still fails', async () => {
+    Object.assign(auth, { permissions: [], accessCheckFailed: true })
+    auth.refreshAccess = vi.fn(async () => {})
+    vi.stubGlobal('fetch', vi.fn())
+    const wrapper = await render('/admin/roles')
+    await wrapper.find('[role="alert"] button').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').text()).toContain('Admin access could not be checked.')
+    expect(wrapper.find('[role="alert"] button').attributes('disabled')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('shows a no-access state without a retry when access was denied', async () => {
+    Object.assign(auth, { permissions: [], accessCheckFailed: false })
+    vi.stubGlobal('fetch', vi.fn())
+    const wrapper = await render('/admin/roles')
+    const alert = wrapper.find('[role="alert"]')
+    expect(alert.text()).toContain('You do not have system administration access.')
+    expect(alert.find('button').exists()).toBe(false)
     wrapper.unmount()
   })
 })

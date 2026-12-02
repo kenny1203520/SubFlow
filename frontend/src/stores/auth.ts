@@ -18,6 +18,9 @@ export const useAuthStore = defineStore('auth', () => {
   const authValid = ref(pb.authStore.isValid)
   const ready = ref(false)
   const permissions = ref<string[]>([])
+  // True when the last access check got no definite answer (network or server
+  // failure), as opposed to the server denying access.
+  const accessCheckFailed = ref(false)
   const signingOut = ref(false)
   const authenticated = computed(() => authValid.value && !!authToken.value && !!record.value)
   const token = computed(() => authToken.value)
@@ -37,7 +40,11 @@ export const useAuthStore = defineStore('auth', () => {
     try {
       const api = new ApiClient(() => pb.authStore.token, logout)
       permissions.value = (await api.get<SystemAccess>('/system/access')).data.permissions || []
-    } catch { permissions.value=[] }
+      accessCheckFailed.value = false
+    } catch (reason) {
+      permissions.value=[]
+      accessCheckFailed.value = !(reason instanceof ApiError && (reason.status === 401 || reason.status === 403))
+    }
   }
 
   async function initialize() {
@@ -178,5 +185,5 @@ export const useAuthStore = defineStore('auth', () => {
       return false
     } finally { signingOut.value = false }
   }
-  return { record, ready, authenticated, token, name, permissions, canAdminister, initialize, login, register, requestPasswordReset, requestOTP, requestMFAOTP, confirmPasswordReset, requestEmailChange, confirmEmailChange, loginOTP, updateProfile, syncLocale, oauthProviders, loginOAuth, linkOAuth, listLinkedProviders, unlinkProvider, refreshAccess, logout, signOut, signingOut }
+  return { record, ready, authenticated, token, name, permissions, accessCheckFailed, canAdminister, initialize, login, register, requestPasswordReset, requestOTP, requestMFAOTP, confirmPasswordReset, requestEmailChange, confirmEmailChange, loginOTP, updateProfile, syncLocale, oauthProviders, loginOAuth, linkOAuth, listLinkedProviders, unlinkProvider, refreshAccess, logout, signOut, signingOut }
 })

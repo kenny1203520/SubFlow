@@ -95,7 +95,8 @@ sharePasswordHelp:'Use at least 8 characters. You can show or hide the password 
   backToHome:'Back to home',
   notFoundTitle:'Page not found',
   notFoundDesc:'The address may be wrong, or the page has moved.',
-  adminAccessCheckFailed:'Admin access could not be checked. Refresh and try again.',
+  adminAccessCheckFailed:'Admin access could not be checked. Check your connection and try again.',
+  adminAccessDenied:'You do not have system administration access.',
   roleNameRequired:'Enter a role name.',
   rolesLoadFailed:'Could not load roles.',
 }
