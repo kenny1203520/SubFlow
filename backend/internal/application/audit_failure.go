@@ -23,7 +23,25 @@ var failureReasons = []struct {
 	{domain.ErrRateUnavailable, "rate_unavailable"},
 }
 
+// reasonedError carries a failure reason more specific than its sentinel
+// cause, so an inner function can name it while one wrapper writes the row.
+type reasonedError struct {
+	reason string
+	err    error
+}
+
+func (e reasonedError) Error() string { return e.err.Error() }
+func (e reasonedError) Unwrap() error { return e.err }
+
+func withReason(reason string, err error) error {
+	return reasonedError{reason: reason, err: err}
+}
+
 func failureReason(err error) string {
+	var reasoned reasonedError
+	if errors.As(err, &reasoned) {
+		return reasoned.reason
+	}
 	for _, entry := range failureReasons {
 		if errors.Is(err, entry.err) {
 			return entry.reason

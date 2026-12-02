@@ -287,11 +287,16 @@ func (s *Service) ListSystemRoles(ctx context.Context, userID string) ([]domain.
 	return roles, nil
 }
 func (s *Service) CreateSystemRole(ctx context.Context, userID string, value domain.Role) (*domain.Role, error) {
+	role, err := s.createSystemRole(ctx, userID, value)
+	if err != nil {
+		return nil, s.auditedFailure(ctx, userID, "", "system_role.created", "role", "", failureReason(err), err)
+	}
+	return role, nil
+}
+
+func (s *Service) createSystemRole(ctx context.Context, userID string, value domain.Role) (*domain.Role, error) {
 	if err := s.systemPermission(ctx, userID, "system.roles.manage"); err != nil {
-		if auditErr := s.roleAuditFailure(ctx, userID, "", "system_role.created", "", "missing_manage_permission"); auditErr != nil {
-			return nil, auditErr
-		}
-		return nil, err
+		return nil, withReason("missing_manage_permission", err)
 	}
 	value.Scope, value.GroupID, value.CreatedBy = "system", "", userID
 	value.Name = strings.TrimSpace(value.Name)
@@ -308,10 +313,7 @@ func (s *Service) CreateSystemRole(ctx context.Context, userID string, value dom
 	}
 	actorPermissions, permissionErr := s.SystemPermissions(ctx, userID)
 	if permissionErr != nil || !permitsAll(actorPermissions, value.Permissions) {
-		if auditErr := s.roleAuditFailure(ctx, userID, "", "system_role.created", "", "permission_not_delegable"); auditErr != nil {
-			return nil, auditErr
-		}
-		return nil, domain.ErrForbidden
+		return nil, withReason("permission_not_delegable", domain.ErrForbidden)
 	}
 	roles, err := s.Stores.Roles.List(ctx, "system", "")
 	if err != nil {
@@ -333,28 +335,30 @@ func (s *Service) CreateSystemRole(ctx context.Context, userID string, value dom
 	return &value, nil
 }
 func (s *Service) UpdateSystemRole(ctx context.Context, userID string, value domain.Role) (*domain.Role, error) {
+	role, err := s.updateSystemRole(ctx, userID, value)
+	if err != nil {
+		return nil, s.auditedFailure(ctx, userID, "", "system_role.updated", "role", value.ID, failureReason(err), err)
+	}
+	return role, nil
+}
+
+func (s *Service) updateSystemRole(ctx context.Context, userID string, value domain.Role) (*domain.Role, error) {
 	if err := s.systemPermission(ctx, userID, "system.roles.manage"); err != nil {
-		if auditErr := s.roleAuditFailure(ctx, userID, "", "system_role.updated", value.ID, "missing_manage_permission"); auditErr != nil {
-			return nil, auditErr
-		}
-		return nil, err
+		return nil, withReason("missing_manage_permission", err)
 	}
 	current, err := s.Stores.Roles.Get(ctx, "system", value.ID)
 	if err != nil {
 		return nil, err
 	}
 	if current.Protected {
-		return nil, domain.ErrForbidden
+		return nil, withReason("protected_role", domain.ErrForbidden)
 	}
 	if !validRolePermissions("system", value.Permissions) {
 		return nil, domain.ErrInvalid
 	}
 	actorPermissions, permissionErr := s.SystemPermissions(ctx, userID)
 	if permissionErr != nil || !permitsAll(actorPermissions, addedPermissions(current.Permissions, value.Permissions)) {
-		if auditErr := s.roleAuditFailure(ctx, userID, "", "system_role.updated", current.ID, "permission_not_delegable"); auditErr != nil {
-			return nil, auditErr
-		}
-		return nil, domain.ErrForbidden
+		return nil, withReason("permission_not_delegable", domain.ErrForbidden)
 	}
 	before := *current
 	current.Name = strings.TrimSpace(value.Name)
@@ -493,11 +497,16 @@ func (s *Service) ListSystemAudit(ctx context.Context, userID string, query port
 	return s.Stores.Audits.List(ctx, "", query)
 }
 func (s *Service) CreateGroupRole(ctx context.Context, userID string, value domain.Role) (*domain.Role, error) {
+	role, err := s.createGroupRole(ctx, userID, value)
+	if err != nil {
+		return nil, s.auditedFailure(ctx, userID, value.GroupID, "role.created", "role", "", failureReason(err), err)
+	}
+	return role, nil
+}
+
+func (s *Service) createGroupRole(ctx context.Context, userID string, value domain.Role) (*domain.Role, error) {
 	if err := s.groupPermission(ctx, userID, value.GroupID, "group.roles.manage"); err != nil {
-		if auditErr := s.roleAuditFailure(ctx, userID, value.GroupID, "role.created", "", "missing_manage_permission"); auditErr != nil {
-			return nil, auditErr
-		}
-		return nil, err
+		return nil, withReason("missing_manage_permission", err)
 	}
 	value.Scope = "group"
 	value.Name = strings.TrimSpace(value.Name)
@@ -515,10 +524,7 @@ func (s *Service) CreateGroupRole(ctx context.Context, userID string, value doma
 	}
 	actorPermissions, permissionErr := s.GroupPermissions(ctx, userID, value.GroupID)
 	if permissionErr != nil || !permitsAll(actorPermissions, value.Permissions) {
-		if auditErr := s.roleAuditFailure(ctx, userID, value.GroupID, "role.created", "", "permission_not_delegable"); auditErr != nil {
-			return nil, auditErr
-		}
-		return nil, domain.ErrForbidden
+		return nil, withReason("permission_not_delegable", domain.ErrForbidden)
 	}
 	roles, err := s.Stores.Roles.List(ctx, "group", value.GroupID)
 	if err != nil {

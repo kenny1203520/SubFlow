@@ -62,8 +62,16 @@ func (s *Service) repointUserReferences(ctx context.Context, groupID, fromUserID
 // CreateOwnershipTransfer for that instead), matching RemoveMember's own
 // owner guard.
 func (s *Service) CreateMemberTransfer(ctx context.Context, userID, groupID, fromUserID, toUserID string) (*domain.MemberTransfer, error) {
-	if err := s.groupPermission(ctx, userID, groupID, "group.members.manage"); err != nil {
+	transfer, err := s.createMemberTransfer(ctx, userID, groupID, fromUserID, toUserID)
+	if err != nil {
 		return nil, s.auditedFailureDetails(ctx, userID, groupID, "member_transfer.created", "group", groupID, map[string]any{"from_user_id": fromUserID, "to_user_id": toUserID}, err)
+	}
+	return transfer, nil
+}
+
+func (s *Service) createMemberTransfer(ctx context.Context, userID, groupID, fromUserID, toUserID string) (*domain.MemberTransfer, error) {
+	if err := s.groupPermission(ctx, userID, groupID, "group.members.manage"); err != nil {
+		return nil, err
 	}
 	if fromUserID == "" || toUserID == "" || fromUserID == toUserID {
 		return nil, domain.ErrInvalid
@@ -106,9 +114,6 @@ func (s *Service) CreateMemberTransfer(ctx context.Context, userID, groupID, fro
 		return s.audit(tx, userID, groupID, "member_transfer.created", "member_transfer", transfer.ID, "success", encodeAuditSummary(map[string]any{"from_user_id": fromUserID, "to_user_id": toUserID}, nil))
 	})
 	if err != nil {
-		if auditErr := s.audit(ctx, userID, groupID, "member_transfer.created", "member_transfer", transfer.ID, "failure"); auditErr != nil {
-			return nil, domain.ErrAuditUnavailable
-		}
 		return nil, err
 	}
 	s.publishNotification(ctx, notification, "created")
