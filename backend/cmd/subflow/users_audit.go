@@ -19,8 +19,9 @@ import (
 	"subflow/internal/application"
 )
 
-// Native users-record writes (PATCH/DELETE /api/collections/users/records/{id})
-// bypass /api/subflow/v1, so their audit rows are written here. The record
+// Native users-record writes (POST /api/collections/users/records and
+// PATCH/DELETE /api/collections/users/records/{id}) bypass /api/subflow/v1,
+// so their audit rows are written here. The record
 // hooks write the success row in the same transaction as the change; the
 // router middleware records failures that PocketBase rejected before the
 // hooks ran (access rules, missing record, malformed body).
@@ -55,6 +56,9 @@ type usersRecordAuditSummary struct {
 }
 
 func registerUsersRecordAudit(app core.App, encryptionKey string) {
+	app.OnRecordCreateRequest("users").BindFunc(func(event *core.RecordRequestEvent) error {
+		return auditUsersRecordWrite(event, encryptionKey, auditActionNativeCreate)
+	})
 	app.OnRecordUpdateRequest("users").BindFunc(func(event *core.RecordRequestEvent) error {
 		return auditUsersRecordWrite(event, encryptionKey, auditActionProfileUpdated)
 	})
@@ -95,7 +99,8 @@ func auditUsersRecordWrite(event *core.RecordRequestEvent, encryptionKey, action
 		if err := event.Next(); err != nil {
 			return err
 		}
-		if err := writeUsersAudit(ctx, tx, encryptionKey, actorID, action, targetID, "success", summary); err != nil {
+		// A create has no id until it is saved.
+		if err := writeUsersAudit(ctx, tx, encryptionKey, actorID, action, event.Record.Id, "success", summary); err != nil {
 			successAuditErr = err
 			return err
 		}
