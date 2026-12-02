@@ -30,37 +30,49 @@ func (s *CollaborationService) CreateInvitation(ctx context.Context, userID, gro
 // placeholder "temp member" (see Service.CreateTempMember) to the accepting
 // user instead of only creating a fresh membership — see accept() below.
 func (s *CollaborationService) CreateInvitationBinding(ctx context.Context, userID, groupID, email, targetPlaceholderID string) (*domain.Invitation, error) {
+	inv, plain, err := s.createInvitation(ctx, userID, groupID, email, targetPlaceholderID)
+	if err != nil {
+		resourceID := ""
+		if inv != nil {
+			resourceID = inv.ID
+		}
+		return nil, s.Base.auditedFailure(ctx, userID, groupID, "invitation.created", "invitation", resourceID, failureReason(err), err)
+	}
+	return s.deliver(ctx, inv, plain)
+}
+
+func (s *CollaborationService) createInvitation(ctx context.Context, userID, groupID, email, targetPlaceholderID string) (*domain.Invitation, string, error) {
 	if err := s.Base.groupPermission(ctx, userID, groupID, "group.members.manage"); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if _, err := s.publicApplicationURL(); err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	email = domain.NormalizeEmail(email)
 	if email == "" || !strings.Contains(email, "@") {
-		return nil, domain.ErrInvalid
+		return nil, "", domain.ErrInvalid
 	}
 	if _, err := s.Base.Stores.Invitations.FindPending(ctx, groupID, email); err == nil {
-		return nil, domain.ErrConflict
+		return nil, "", domain.ErrConflict
 	}
 	if targetPlaceholderID != "" {
 		placeholder, err := s.Base.Stores.Users.Get(ctx, targetPlaceholderID)
 		if err != nil {
-			return nil, err
+			return nil, "", err
 		}
 		if !placeholder.Placeholder || placeholder.LinkedUserID != "" {
-			return nil, domain.ErrConflict
+			return nil, "", domain.ErrConflict
 		}
 		if role, err := s.Base.Stores.Memberships.GetRole(ctx, groupID, targetPlaceholderID); err != nil || role == "" {
-			return nil, domain.ErrInvalid
+			return nil, "", domain.ErrInvalid
 		}
 		if _, err := s.Base.Stores.Invitations.FindPendingByTarget(ctx, groupID, targetPlaceholderID); err == nil {
-			return nil, domain.ErrConflict
+			return nil, "", domain.ErrConflict
 		}
 	}
 	plain, hash, err := domain.NewInvitationToken()
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	inv := &domain.Invitation{GroupID: groupID, Email: email, TokenHash: hash, Status: domain.InvitationPending, InvitedBy: userID, ExpiresAt: s.Base.Now().UTC().Add(7 * 24 * time.Hour), TargetPlaceholderID: targetPlaceholderID}
 	notificationRecipientID := ""
@@ -82,15 +94,12 @@ func (s *CollaborationService) CreateInvitationBinding(ctx context.Context, user
 		return s.Base.audit(tx, userID, groupID, "invitation.created", "invitation", inv.ID, "success", encodeAuditSummary(map[string]any{"email": email}, nil))
 	})
 	if err != nil {
-		if auditErr := s.Base.audit(ctx, userID, groupID, "invitation.created", "invitation", inv.ID, "failure"); auditErr != nil {
-			return nil, domain.ErrAuditUnavailable
-		}
-		return nil, err
+		return inv, "", err
 	}
 	if notificationRecipientID != "" {
 		s.publishNotification(ctx, "created", notificationRecipientID, groupID, notificationID)
 	}
-	return s.deliver(ctx, inv, plain)
+	return inv, plain, nil
 }
 func (s *CollaborationService) deliver(ctx context.Context, inv *domain.Invitation, plain string) (*domain.Invitation, error) {
 	group, err := s.Base.Stores.Groups.Get(ctx, inv.GroupID)

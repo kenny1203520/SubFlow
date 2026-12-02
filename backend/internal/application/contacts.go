@@ -48,11 +48,11 @@ func (s *Service) CreateContact(ctx context.Context, userID string, input Contac
 
 func (s *Service) UpdateContact(ctx context.Context, userID, id string, input ContactInput) (*domain.Contact, error) {
 	current, err := s.Stores.Contacts.Get(ctx, id)
-	if err != nil {
-		return nil, err
+	if err == nil && current.OwnerID != userID {
+		err = domain.ErrForbidden
 	}
-	if current.OwnerID != userID {
-		return nil, domain.ErrForbidden
+	if err != nil {
+		return nil, s.auditedFailure(ctx, userID, "", "contact.updated", "contact", id, failureReason(err), err)
 	}
 	value, err := normalizeContactInput(input)
 	if err != nil {
@@ -73,11 +73,11 @@ func (s *Service) UpdateContact(ctx context.Context, userID, id string, input Co
 
 func (s *Service) DeleteContact(ctx context.Context, userID, id string) error {
 	current, err := s.Stores.Contacts.Get(ctx, id)
-	if err != nil {
-		return err
+	if err == nil && current.OwnerID != userID {
+		err = domain.ErrForbidden
 	}
-	if current.OwnerID != userID {
-		return domain.ErrForbidden
+	if err != nil {
+		return s.auditedFailure(ctx, userID, "", "contact.deleted", "contact", id, failureReason(err), err)
 	}
 	err = s.Stores.Transactions.Within(ctx, func(tx context.Context) error {
 		if deleteErr := s.Stores.Contacts.Delete(tx, id); deleteErr != nil {

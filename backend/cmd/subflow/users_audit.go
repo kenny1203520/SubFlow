@@ -7,9 +7,13 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"sort"
+	"strconv"
 	"strings"
 
+	validation "ganigeorgiev.com/pocketbase/ozzo-validation/v4"
+	"ganigeorgiev.com/pocketbase/pocketbase/apis"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/tools/router"
 
 	"subflow/internal/adapters"
 	"subflow/internal/application"
@@ -20,6 +24,11 @@ import (
 // hooks write the success row in the same transaction as the change; the
 // router middleware records failures that PocketBase rejected before the
 // hooks ran (access rules, missing record, malformed body).
+//
+// POST /api/batch runs the same record handlers inside one transaction, so a
+// rejected sub-request rolls back every hook-written row. The batch route
+// middleware therefore records one batch.rejected row for any failed batch
+// plus a failure row for each users sub-request it contained.
 
 const (
 	usersAuditHandledKey = "subflowUsersAuditHandled"
@@ -27,7 +36,15 @@ const (
 	auditActionProfileUpdated = "account.profile.updated"
 	auditActionAccountDeleted = "account.deleted"
 	auditActionNativeCreate   = "account.created.native"
+	auditActionBatchRejected  = "batch.rejected"
+
+	usersBatchTargetsKey = "subflowUsersBatchTargets"
 )
+
+type usersBatchTarget struct {
+	index            int
+	action, targetID string
+}
 
 type usersRecordAuditSummary struct {
 	ActorType         string   `json:"actorType"`
@@ -44,8 +61,15 @@ func registerUsersRecordAudit(app core.App, encryptionKey string) {
 	app.OnRecordDeleteRequest("users").BindFunc(func(event *core.RecordRequestEvent) error {
 		return auditUsersRecordWrite(event, encryptionKey, auditActionAccountDeleted)
 	})
+	app.OnBatchRequest().BindFunc(func(event *core.BatchRequestEvent) error {
+		event.RequestEvent.Set(usersBatchTargetsKey, usersBatchTargets(event.App, event.Batch))
+		return event.Next()
+	})
 	app.OnServe().BindFunc(func(serve *core.ServeEvent) error {
 		serve.Router.BindFunc(func(event *core.RequestEvent) error {
+			if event.Request.Method == http.MethodPost && strings.Trim(event.Request.URL.Path, "/") == "api/batch" {
+				return auditBatchRejection(event, encryptionKey)
+			}
 			action, targetID, ok := usersRecordRoute(event)
 			if !ok {
 				return event.Next()
@@ -116,25 +140,113 @@ func auditUsersRecordRejection(event *core.RequestEvent, encryptionKey, action, 
 	return nil
 }
 
-// usersRecordRoute matches the native users record write endpoints, whether
-// the collection is addressed by name or by id.
+// auditBatchRejection writes the failure rows for a batch that PocketBase
+// refused or whose transaction rolled back.
+func auditBatchRejection(event *core.RequestEvent, encryptionKey string) error {
+	originalResponse := event.Response
+	buffered := httptest.NewRecorder()
+	event.Response = buffered
+	requestErr := event.Next()
+	event.Response = originalResponse
+	if requestErr != nil || buffered.Code >= http.StatusBadRequest {
+		summary := usersAuditSummary(event, nil, pocketBaseFailureClass(requestErr, buffered.Code))
+		_, _, actorID := pocketBaseAuditActor(event)
+		ctx := usersAuditContext(event)
+		err := writeAudit(ctx, event.App, encryptionKey, actorID, auditActionBatchRejected, "batch", "", "failure", summary)
+		failedIndex, failedClass := batchFailedRequest(requestErr)
+		targets, _ := event.Get(usersBatchTargetsKey).([]usersBatchTarget)
+		for _, target := range targets {
+			if err != nil {
+				break
+			}
+			targetSummary := usersRecordAuditSummary{ActorType: summary.ActorType, ActorID: summary.ActorID, FailureClass: "batch_rolled_back"}
+			if target.index == failedIndex {
+				targetSummary.FailureClass = failedClass
+			}
+			err = writeUsersAudit(ctx, event.App, encryptionKey, actorID, target.action, target.targetID, "failure", targetSummary)
+		}
+		if err != nil {
+			event.App.Logger().Error("batch audit write failed", "reason", "audit_write_failed")
+			return event.InternalServerError("Batch audit could not be written.", errors.Join(requestErr, err))
+		}
+	}
+	if requestErr != nil {
+		return requestErr
+	}
+	replayResponse(originalResponse, buffered)
+	return nil
+}
+
+// batchFailedRequest reads which sub-request PocketBase reported as failed
+// and that sub-request's own failure class.
+func batchFailedRequest(err error) (int, string) {
+	var apiErr *router.ApiError
+	if !errors.As(err, &apiErr) {
+		return -1, ""
+	}
+	data, _ := apiErr.RawData().(validation.Errors)
+	requests, _ := data["requests"].(validation.Errors)
+	for key, itemErr := range requests {
+		index, convErr := strconv.Atoi(key)
+		var batchErr *apis.BatchResponseError
+		if convErr != nil || !errors.As(itemErr, &batchErr) {
+			continue
+		}
+		resolved, _ := batchErr.Resolve(map[string]any{}).(map[string]any)
+		if inner, ok := resolved["response"].(*router.ApiError); ok && inner != nil {
+			return index, pocketBaseFailureClass(inner, inner.Status)
+		}
+		return index, "request_failed"
+	}
+	return -1, ""
+}
+
+// usersBatchTargets lists the batch sub-requests that write users records.
+// An upsert (PUT) with an id is matched as an update, without one as a create.
+func usersBatchTargets(app core.App, batch []*core.InternalRequest) []usersBatchTarget {
+	var targets []usersBatchTarget
+	for index, request := range batch {
+		if request == nil {
+			continue
+		}
+		path, _, _ := strings.Cut(request.URL, "?")
+		method := strings.ToUpper(request.Method)
+		if method == http.MethodPut {
+			method = http.MethodPost
+			if id, _ := request.Body["id"].(string); id != "" {
+				method, path = http.MethodPatch, strings.TrimRight(path, "/")+"/"+id
+			}
+		}
+		if action, targetID, ok := usersRecordTarget(app, method, path); ok {
+			targets = append(targets, usersBatchTarget{index: index, action: action, targetID: targetID})
+		}
+	}
+	return targets
+}
+
 func usersRecordRoute(event *core.RequestEvent) (action, targetID string, ok bool) {
-	parts := strings.Split(strings.Trim(event.Request.URL.Path, "/"), "/")
+	return usersRecordTarget(event.App, event.Request.Method, event.Request.URL.Path)
+}
+
+// usersRecordTarget matches the native users record write endpoints, whether
+// the collection is addressed by name or by id.
+func usersRecordTarget(app core.App, method, path string) (action, targetID string, ok bool) {
+	parts := strings.Split(strings.Trim(path, "/"), "/")
 	if len(parts) < 4 || len(parts) > 5 || parts[0] != "api" || parts[1] != "collections" || parts[3] != "records" {
 		return "", "", false
 	}
 	if parts[2] != "users" {
-		collection, err := event.App.FindCachedCollectionByNameOrId(parts[2])
+		collection, err := app.FindCachedCollectionByNameOrId(parts[2])
 		if err != nil || collection.Name != "users" {
 			return "", "", false
 		}
 	}
 	switch {
-	case len(parts) == 4 && event.Request.Method == http.MethodPost:
+	case len(parts) == 4 && method == http.MethodPost:
 		return auditActionNativeCreate, "", true
-	case len(parts) == 5 && event.Request.Method == http.MethodPatch:
+	case len(parts) == 5 && method == http.MethodPatch:
 		return auditActionProfileUpdated, parts[4], true
-	case len(parts) == 5 && event.Request.Method == http.MethodDelete:
+	case len(parts) == 5 && method == http.MethodDelete:
 		return auditActionAccountDeleted, parts[4], true
 	}
 	return "", "", false
@@ -169,6 +281,10 @@ func usersAuditContext(event *core.RequestEvent) context.Context {
 }
 
 func writeUsersAudit(ctx context.Context, app core.App, encryptionKey, actorID, action, targetID, outcome string, summary usersRecordAuditSummary) error {
+	return writeAudit(ctx, app, encryptionKey, actorID, action, "user", targetID, outcome, summary)
+}
+
+func writeAudit(ctx context.Context, app core.App, encryptionKey, actorID, action, resource, targetID, outcome string, summary usersRecordAuditSummary) error {
 	encoded, err := json.Marshal(summary)
 	if err != nil {
 		return err
@@ -177,5 +293,5 @@ func writeUsersAudit(ctx context.Context, app core.App, encryptionKey, actorID, 
 	if err != nil {
 		return err
 	}
-	return application.New(stores, encryptionKey).RecordAudit(ctx, actorID, "", action, "user", targetID, outcome, string(encoded))
+	return application.New(stores, encryptionKey).RecordAudit(ctx, actorID, "", action, resource, targetID, outcome, string(encoded))
 }
