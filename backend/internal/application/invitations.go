@@ -400,10 +400,7 @@ func (s *CollaborationService) MarkNotificationsViewed(ctx context.Context, user
 }
 
 func (s *CollaborationService) notificationService() *NotificationService {
-	return NewNotificationService(s.Base.Stores.Notifications, s.Base.Stores.Transactions, s.Base.Now,
-		func(ctx context.Context, actor, groupID, action, resource, id, outcome string) error {
-			return s.Base.audit(ctx, actor, groupID, action, resource, id, outcome)
-		})
+	return NewNotificationService(s.Base.Stores.Notifications, s.Base.Stores.Transactions, s.Base.Now, s.Base.audit)
 }
 func (s *CollaborationService) publish(ctx context.Context, kind string, inv domain.Invitation) {
 	if s.Events != nil {
