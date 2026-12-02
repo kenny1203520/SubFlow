@@ -44,6 +44,8 @@ async function saved() { quickAdd.value = false; editRecord.value = undefined; e
 function canEdit(item: LedgerItem) {
   return item.kind === 'expense' ? workspace.groupPermissions.includes('ledger.expenses.write') : item.kind === 'income' ? workspace.groupPermissions.includes('ledger.incomes.write') : workspace.groupPermissions.includes('ledger.subscriptions.write')
 }
+// The backend checks each kind's own write permission; a member who holds none of them cannot add anything.
+const canAdd = computed(() => ['ledger.expenses.write', 'ledger.incomes.write', 'ledger.subscriptions.write'].some(permission => workspace.groupPermissions.includes(permission)))
 function canDelete(item: LedgerItem) {
   return item.kind === 'expense' ? workspace.groupPermissions.includes('ledger.expenses.delete') : item.kind === 'income' ? workspace.groupPermissions.includes('ledger.incomes.delete') : workspace.groupPermissions.includes('ledger.subscriptions.delete')
 }
@@ -96,7 +98,7 @@ watch(() => route.query.date, value => {
         <h1>{{ group?.name || tr('groupLedger') }}</h1>
         <p>{{ tr('groupLedgerDesc') }}</p>
       </div>
-      <button class="primary" @click="quickAdd=true" type="button">+ {{ tr('addRecord') }}</button>
+      <button v-if="canAdd" class="primary" @click="quickAdd=true" type="button">+ {{ tr('addRecord') }}</button>
     </header>
     <p v-if="loadError" class="notice danger">{{ loadError }}</p>
     <LedgerDateNav :date="date" :timezone="timezone" :today="currentDate()" :loading="loading" @change="setDate" />
@@ -136,8 +138,8 @@ watch(() => route.query.date, value => {
         </div>
       </article>
     </section>
-        <LedgerQuickAddDrawer :open="quickAdd" :group-id="groupId" :date="date" @close="quickAdd=false" @saved="saved" /><LedgerQuickAddDrawer :open="Boolean(editRecord)" :group-id="groupId" :date="date" :edit-record="editRecord" :edit-kind="editKind" @close="editRecord=undefined;editKind=undefined" @saved="saved" /><ConfirmDialog :open="Boolean(pendingDelete)" :title="pendingDelete ? tr(pendingDelete.kind === 'income' ? 'deleteIncomeConfirm' : pendingDelete.kind === 'subscription' ? 'deleteSubscriptionConfirm' : 'removeExpenseConfirm', { name: pendingDelete.title }) : ''" danger @cancel="pendingDelete=undefined" @confirm="removeItem" />
-    <button class="ledger-fab" :aria-label="tr('addRecord')" @click="quickAdd=true" type="button">+</button>
+        <LedgerQuickAddDrawer :open="quickAdd&&canAdd" :group-id="groupId" :date="date" @close="quickAdd=false" @saved="saved" /><LedgerQuickAddDrawer :open="Boolean(editRecord)" :group-id="groupId" :date="date" :edit-record="editRecord" :edit-kind="editKind" @close="editRecord=undefined;editKind=undefined" @saved="saved" /><ConfirmDialog :open="Boolean(pendingDelete)" :title="pendingDelete ? tr(pendingDelete.kind === 'income' ? 'deleteIncomeConfirm' : pendingDelete.kind === 'subscription' ? 'deleteSubscriptionConfirm' : 'removeExpenseConfirm', { name: pendingDelete.title }) : ''" danger @cancel="pendingDelete=undefined" @confirm="removeItem" />
+    <button v-if="canAdd" class="ledger-fab" :aria-label="tr('addRecord')" @click="quickAdd=true" type="button">+</button>
   </section>
 </template>
 
