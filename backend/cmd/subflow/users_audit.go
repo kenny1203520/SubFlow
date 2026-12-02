@@ -66,7 +66,7 @@ func registerUsersRecordAudit(app core.App, encryptionKey string) {
 		return auditUsersRecordWrite(event, encryptionKey, auditActionAccountDeleted)
 	})
 	app.OnBatchRequest().BindFunc(func(event *core.BatchRequestEvent) error {
-		event.RequestEvent.Set(usersBatchTargetsKey, usersBatchTargets(event.App, event.Batch))
+		event.Set(usersBatchTargetsKey, usersBatchTargets(event.App, event.Batch))
 		return event.Next()
 	})
 	app.OnServe().BindFunc(func(serve *core.ServeEvent) error {
