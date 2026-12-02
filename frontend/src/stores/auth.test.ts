@@ -44,6 +44,23 @@ describe('auth store', () => {
     expect(auth.record).toBeNull()
   })
 
+  it('marks the access check failed only when the server gives no definite answer', async () => {
+    pb.authStore.save(validToken(), userRecord())
+    const auth = useAuthStore()
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')))
+    await auth.refreshAccess()
+    expect(auth.accessCheckFailed).toBe(true)
+    expect(auth.canAdminister).toBe(false)
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ data: { permissions: ['system.audit.read'] } }), { status: 200 })))
+    await auth.refreshAccess()
+    expect(auth.accessCheckFailed).toBe(false)
+    expect(auth.canAdminister).toBe(true)
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(JSON.stringify({ error: { code: 'forbidden', message: 'Forbidden' } }), { status: 403 })))
+    await auth.refreshAccess()
+    expect(auth.accessCheckFailed).toBe(false)
+    expect(auth.canAdminister).toBe(false)
+  })
+
   it('binds an OTP request to the supplied PocketBase MFA challenge and CAPTCHA', async () => {
     const fetcher = vi.fn().mockResolvedValue(new Response(JSON.stringify({ otpId: 'otp-1' }), { status: 200 }))
     vi.stubGlobal('fetch', fetcher)

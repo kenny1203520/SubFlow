@@ -2,6 +2,7 @@ import { expect, test, type Page } from '@playwright/test'
 import { randomUUID } from 'node:crypto'
 import { mkdir } from 'node:fs/promises'
 import { dirname } from 'node:path'
+import { setViewport } from './fixtures/viewport'
 
 async function signInAsTestOwner(page: Page) {
   await page.goto('/auth')
@@ -49,7 +50,7 @@ test('actionable home and primary navigation stay usable on mobile', async ({ pa
     await expect(navigation.getByRole('link', { name })).toBeVisible()
   }
 
-  await page.setViewportSize({ width: 390, height: 844 })
+  await setViewport(page, { width: 390, height: 844 })
   await expectNoHorizontalOverflow(page)
   // The navigation is pinned to the bottom of the layout viewport. WebKit's
   // mobile emulation reports that viewport as either the requested height
@@ -185,7 +186,7 @@ test('all application routes render on desktop and narrow screens', async ({ pag
   const screenshotsRoot = testInfo.outputPath('sitewide-routes')
 
   for (const [routeIndex, route] of routes.entries()) {
-    await page.setViewportSize({ width: 1440, height: 1000 })
+    await setViewport(page, { width: 1440, height: 1000 })
     await page.goto(route)
     await expect(page).toHaveURL(url => url.pathname === route)
     await expect(page.locator('.main .error-state')).toHaveCount(0)
@@ -204,11 +205,11 @@ test('all application routes render on desktop and narrow screens', async ({ pag
     await page.screenshot({ path: desktopPath, fullPage: true, animations: 'disabled' })
 
     for (const width of [1024, 768, 390, 320]) {
-      await page.setViewportSize({ width, height: 900 })
+      await setViewport(page, { width, height: 900 })
       await expectNoHorizontalOverflow(page)
     }
 
-    await page.setViewportSize({ width: 375, height: 812 })
+    await setViewport(page, { width: 375, height: 812 })
     await expectNoHorizontalOverflow(page)
     const languageButton = page.locator('.topbar-actions .language-trigger').first()
     if (await languageButton.isVisible()) {
@@ -229,7 +230,7 @@ test('all application routes render on desktop and narrow screens', async ({ pag
   }
 
   for (const width of widths) {
-    await page.setViewportSize({ width, height: 900 })
+    await setViewport(page, { width, height: 900 })
     await page.goto(`${groupPath}/audit`)
     await expectNoHorizontalOverflow(page)
     if (width <= 900) {
@@ -269,7 +270,7 @@ test('all application routes render on desktop and narrow screens', async ({ pag
         await page.evaluate(value => document.documentElement.setAttribute('data-theme', value), theme)
         await expect(page.locator('html')).toHaveAttribute('lang', locale)
         for (const width of [320, 1440]) {
-          await page.setViewportSize({ width, height: 900 })
+          await setViewport(page, { width, height: 900 })
           await expectNoHorizontalOverflow(page)
         }
       }
