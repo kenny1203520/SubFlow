@@ -175,7 +175,7 @@ func isUsersAuthRoute(path, operation string) bool {
 }
 
 func handlePasswordResetRequest(event *core.RequestEvent, service *application.Service, limiter *accountSecurityLimiter) error {
-	ctx := accountSecurityContext(event)
+	ctx := auditRequestContext(event)
 	if err := writeAccountAudit(ctx, service, "account.password.reset.request", "attempt", "password_reset"); err != nil {
 		return event.InternalServerError("Authentication audit is unavailable.", err)
 	}
@@ -200,7 +200,7 @@ func handlePasswordResetRequest(event *core.RequestEvent, service *application.S
 }
 
 func handleOTPRequest(event *core.RequestEvent, service *application.Service, limiter *accountSecurityLimiter) error {
-	ctx := accountSecurityContext(event)
+	ctx := auditRequestContext(event)
 	if err := writeAccountAudit(ctx, service, "user.login.otp.request", "attempt", "otp_request"); err != nil {
 		return event.InternalServerError("Authentication audit is unavailable.", err)
 	}
@@ -265,7 +265,7 @@ func newAccountSecurityRecorder() *httptest.ResponseRecorder {
 }
 
 func auditNativeAuthRequest(event *core.RequestEvent, service *application.Service, action, successOutcome string, attemptAlreadyRecorded ...bool) error {
-	ctx := accountSecurityContext(event)
+	ctx := auditRequestContext(event)
 	actorID := ""
 	if event.Auth != nil {
 		actorID = event.Auth.Id
@@ -319,7 +319,7 @@ func auditNativeConfirmationFailure(event *core.RequestEvent, service *applicati
 		if event.Auth != nil {
 			actorID = event.Auth.Id
 		}
-		if err := service.RecordAudit(accountSecurityContext(event), actorID, "", action, "user", actorID, "failure", "credentials_invalid"); err != nil {
+		if err := service.RecordAudit(auditRequestContext(event), actorID, "", action, "user", actorID, "failure", "credentials_invalid"); err != nil {
 			event.App.Logger().Error("account security failure audit write failed", "action", action, "reason", "audit_write_failed")
 		}
 	}
@@ -343,10 +343,6 @@ func decodeRequestFields(request *http.Request) (map[string]json.RawMessage, err
 	return fields, nil
 }
 
-func accountSecurityContext(event *core.RequestEvent) context.Context {
-	return application.WithAuditRequestMeta(event.Request.Context(), application.AuditRequestMeta{IP: event.RealIP(), UserAgent: event.Request.UserAgent()})
-}
-
 func writeAccountAudit(ctx context.Context, service *application.Service, action, outcome, reason string, actors ...string) error {
 	actorID := ""
 	if len(actors) > 0 {
@@ -356,7 +352,7 @@ func writeAccountAudit(ctx context.Context, service *application.Service, action
 }
 
 func auditedAccountFailure(event *core.RequestEvent, service *application.Service, action, reason string, responseErr error) error {
-	if err := writeAccountAudit(accountSecurityContext(event), service, action, "failure", reason); err != nil {
+	if err := writeAccountAudit(auditRequestContext(event), service, action, "failure", reason); err != nil {
 		event.App.Logger().Error("account security result audit failed", "action", action, "reason", "audit_write_failed")
 		return event.InternalServerError("Authentication audit is unavailable.", err)
 	}

@@ -12,6 +12,7 @@
 - Required sign-in for the TLS certificate routes so anonymous requests can no longer write audit rows.
 - Audited rejected PocketBase batch requests (`batch.rejected`) and each users sub-request a failed batch rolled back.
 - Audited every rejected group and system role update, delete and assignment, successful native users creation (`account.created.native`, batched too), and rejected native record writes on other collections (`record.{created,updated,deleted}.native`).
+- Capped anonymous audit rows at 30 per client IP per minute. The 31st row becomes one `audit.anonymous.suppressed` marker naming the flooded action, and the rest of that minute's anonymous rows are dropped. The flood stays on record but its exact size does not. Requests are never blocked, and signed-in callers and superusers are never limited.
 
 ### Added
 

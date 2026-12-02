@@ -201,7 +201,7 @@ func main() {
 		// default (see captchaFlowsFrom's migration defaults), so existing
 		// installs see no behavior change until an admin opts in.
 		app.OnRecordAuthWithPasswordRequest("users").BindFunc(func(event *core.RecordAuthWithPasswordRequestEvent) error {
-			ctx := application.WithAuditRequestMeta(event.Request.Context(), application.AuditRequestMeta{IP: event.RealIP(), UserAgent: event.Request.UserAgent()})
+			ctx := auditRequestContext(event.RequestEvent)
 			if err := base.VerifyCaptcha(ctx, domain.CaptchaFlowLogin, event.Request.Header.Get("X-SubFlow-Captcha"), event.RealIP()); err != nil {
 				return event.BadRequestError("captcha_verification_failed", nil)
 			}

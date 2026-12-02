@@ -76,7 +76,7 @@ func (a *API) RegisterRoutes(e *core.ServeEvent) {
 		id := hex.EncodeToString(requestID)
 		re.Response.Header().Set("X-Request-ID", id)
 		ctx := context.WithValue(re.Request.Context(), requestIDContextKey{}, id)
-		re.Request = re.Request.WithContext(application.WithAuditRequestMeta(ctx, application.AuditRequestMeta{IP: re.RealIP(), UserAgent: re.Request.UserAgent()}))
+		re.Request = re.Request.WithContext(application.WithAuditRequestMeta(ctx, application.AuditRequestMeta{IP: re.RealIP(), UserAgent: re.Request.UserAgent(), Anonymous: re.Auth == nil}))
 		if strings.HasPrefix(re.Request.URL.Path, "/api/subflow/v1/") && isBusinessWrite(re.Request.Method) {
 			protocol := re.Request.Header.Get("X-SubFlow-Protocol")
 			if protocol == "" {

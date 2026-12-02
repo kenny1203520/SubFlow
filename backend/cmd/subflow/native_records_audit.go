@@ -65,7 +65,7 @@ func auditNativeRecordWrite(event *core.RecordRequestEvent, encryptionKey, actio
 		if err := event.Next(); err != nil {
 			return err
 		}
-		auditErr = writeAudit(usersAuditContext(event.RequestEvent), tx, encryptionKey, actorID, action, "record", clipID(event.Record.Id), "success", summary)
+		auditErr = writeAudit(auditRequestContext(event.RequestEvent), tx, encryptionKey, actorID, action, "record", clipID(event.Record.Id), "success", summary)
 		return auditErr
 	})
 	if auditErr != nil {
@@ -129,7 +129,7 @@ func auditNativeRecordRejection(event *core.RequestEvent, encryptionKey, action,
 	return auditRejectedRequest(event, "Record change audit could not be written.", func(requestErr error, code int) error {
 		actorType, actorIDForSummary, actorID := pocketBaseAuditActor(event)
 		summary := nativeRecordAuditSummary{ActorType: actorType, ActorID: actorIDForSummary, Collection: collection, FailureClass: recordFailureClass(requestErr, code)}
-		return writeAudit(usersAuditContext(event), event.App, encryptionKey, actorID, action, "record", targetID, "failure", summary)
+		return writeAudit(auditRequestContext(event), event.App, encryptionKey, actorID, action, "record", targetID, "failure", summary)
 	})
 }
 
