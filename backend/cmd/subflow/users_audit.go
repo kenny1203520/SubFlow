@@ -56,6 +56,7 @@ type usersRecordAuditSummary struct {
 }
 
 func registerUsersRecordAudit(app core.App, encryptionKey string) {
+	registerNativeRecordAudit(app, encryptionKey)
 	app.OnRecordCreateRequest("users").BindFunc(func(event *core.RecordRequestEvent) error {
 		return auditUsersRecordWrite(event, encryptionKey, auditActionNativeCreate)
 	})
