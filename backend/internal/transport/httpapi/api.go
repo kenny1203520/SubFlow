@@ -204,11 +204,11 @@ func (a *API) RegisterRoutes(e *core.ServeEvent) {
 	e.Router.GET("/api/subflow/v1/system/users", a.listSystemUsers).Bind(bind)
 	e.Router.GET("/api/subflow/v1/system/audit-logs", a.listSystemAudit).Bind(bind)
 	e.Router.GET("/api/subflow/v1/system/settings", a.getSystemSettings).Bind(bind)
-	e.Router.GET("/api/subflow/v1/system/tls-certificate", a.getTLSCertificate)
+	e.Router.GET("/api/subflow/v1/system/tls-certificate", a.getTLSCertificate).Bind(bind)
 	e.Router.GET("/api/subflow/v1/system/upgrades", a.listSystemUpgrades).Bind(bind)
 	e.Router.PATCH("/api/subflow/v1/system/settings", a.updateSystemSettings).Bind(bind)
-	e.Router.POST("/api/subflow/v1/system/tls-certificate", a.updateTLSCertificate)
-	e.Router.DELETE("/api/subflow/v1/system/tls-certificate", a.resetTLSCertificate)
+	e.Router.POST("/api/subflow/v1/system/tls-certificate", a.updateTLSCertificate).Bind(bind)
+	e.Router.DELETE("/api/subflow/v1/system/tls-certificate", a.resetTLSCertificate).Bind(bind)
 	e.Router.POST("/api/subflow/v1/system/recover-admin", a.recoverSystemAdmin).Bind(apis.RequireSuperuserAuth())
 	e.Router.GET("/api/subflow/v1/groups/{groupId}/subscriptions", a.listSubscriptions).Bind(bind)
 	e.Router.POST("/api/subflow/v1/groups/{groupId}/subscriptions", a.createSubscription).Bind(bind)
@@ -364,6 +364,9 @@ func (a *API) logout(e *core.RequestEvent) error {
 	return ok(e, http.StatusOK, map[string]bool{"recorded": true}, nil)
 }
 func groupID(e *core.RequestEvent) string { return e.Request.PathValue("groupId") }
+func rejectBody(e *core.RequestEvent, service *application.Service, action, resource, resourceID string) error {
+	return fail(e, service.RecordRequestFailure(e.Request.Context(), authID(e), groupID(e), action, resource, resourceID))
+}
 func ok(e *core.RequestEvent, status int, data any, meta any) error {
 	return e.JSON(status, envelope{Data: data, Meta: meta})
 }
@@ -733,7 +736,7 @@ func (a *API) listGroupShares(e *core.RequestEvent) error {
 func (a *API) createPersonalShare(e *core.RequestEvent) error {
 	var input application.ShareInput
 	if e.BindBody(&input) != nil {
-		return fail(e, domain.ErrInvalid)
+		return rejectBody(e, a.Service, "share.created", "share", "")
 	}
 	value, err := a.Service.CreateShare(e.Request.Context(), authID(e), "", input)
 	if err != nil {
@@ -744,7 +747,7 @@ func (a *API) createPersonalShare(e *core.RequestEvent) error {
 func (a *API) createGroupShare(e *core.RequestEvent) error {
 	var input application.ShareInput
 	if e.BindBody(&input) != nil {
-		return fail(e, domain.ErrInvalid)
+		return rejectBody(e, a.Service, "share.created", "share", "")
 	}
 	value, err := a.Service.CreateShare(e.Request.Context(), authID(e), groupID(e), input)
 	if err != nil {
@@ -755,7 +758,7 @@ func (a *API) createGroupShare(e *core.RequestEvent) error {
 func (a *API) updateShare(e *core.RequestEvent) error {
 	var input application.ShareInput
 	if e.BindBody(&input) != nil {
-		return fail(e, domain.ErrInvalid)
+		return rejectBody(e, a.Service, "share.updated", "share", e.Request.PathValue("id"))
 	}
 	value, err := a.Service.UpdateShare(e.Request.Context(), authID(e), e.Request.PathValue("id"), input)
 	if err != nil {
@@ -775,7 +778,7 @@ func (a *API) rememberShare(e *core.RequestEvent) error {
 		Token string `json:"token"`
 	}
 	if e.BindBody(&body) != nil || strings.TrimSpace(body.Token) == "" {
-		return fail(e, domain.ErrInvalid)
+		return rejectBody(e, a.Service, "share.url_remembered", "share", e.Request.PathValue("id"))
 	}
 	value, err := a.Service.RememberShareToken(e.Request.Context(), authID(e), e.Request.PathValue("id"), body.Token)
 	if err != nil {
@@ -803,7 +806,7 @@ func (a *API) listPersonalContacts(e *core.RequestEvent) error {
 func (a *API) createPersonalContact(e *core.RequestEvent) error {
 	var input application.ContactInput
 	if e.BindBody(&input) != nil {
-		return fail(e, domain.ErrInvalid)
+		return rejectBody(e, a.Service, "contact.created", "contact", "")
 	}
 	value, err := a.Service.CreateContact(e.Request.Context(), authID(e), input)
 	if err != nil {
@@ -814,7 +817,7 @@ func (a *API) createPersonalContact(e *core.RequestEvent) error {
 func (a *API) updatePersonalContact(e *core.RequestEvent) error {
 	var input application.ContactInput
 	if e.BindBody(&input) != nil {
-		return fail(e, domain.ErrInvalid)
+		return rejectBody(e, a.Service, "contact.updated", "contact", e.Request.PathValue("id"))
 	}
 	value, err := a.Service.UpdateContact(e.Request.Context(), authID(e), e.Request.PathValue("id"), input)
 	if err != nil {
@@ -992,7 +995,7 @@ func (a *API) listGroups(e *core.RequestEvent) error {
 func (a *API) createGroup(e *core.RequestEvent) error {
 	var v domain.Group
 	if err := e.BindBody(&v); err != nil {
-		return fail(e, domain.ErrInvalid)
+		return rejectBody(e, a.Service, "group.created", "group", "")
 	}
 	created, err := a.Service.CreateGroup(e.Request.Context(), authID(e), v)
 	if err != nil {
@@ -1010,7 +1013,7 @@ func (a *API) getGroup(e *core.RequestEvent) error {
 func (a *API) updateGroup(e *core.RequestEvent) error {
 	var v domain.Group
 	if err := e.BindBody(&v); err != nil {
-		return fail(e, domain.ErrInvalid)
+		return rejectBody(e, a.Service, "group.updated", "group", groupID(e))
 	}
 	v.ID = groupID(e)
 	updated, err := a.Service.UpdateGroup(e.Request.Context(), authID(e), v)
@@ -1160,7 +1163,7 @@ func (a *API) groupAccess(e *core.RequestEvent) error {
 func (a *API) initializeSetup(e *core.RequestEvent) error {
 	var value domain.SetupInput
 	if e.BindBody(&value) != nil {
-		return fail(e, domain.ErrInvalid)
+		return rejectBody(e, a.Service, "setup.initialize", "system", "")
 	}
 	created, err := a.Service.InitializeSetup(e.Request.Context(), value)
 	if err != nil {
@@ -1171,10 +1174,10 @@ func (a *API) initializeSetup(e *core.RequestEvent) error {
 func (a *API) register(e *core.RequestEvent) error {
 	var value domain.SetupInput
 	if e.BindBody(&value) != nil {
-		return fail(e, domain.ErrInvalid)
+		return rejectBody(e, a.Service, "user.registered", "user", "")
 	}
 	if err := a.Service.VerifyCaptcha(e.Request.Context(), domain.CaptchaFlowRegister, value.CaptchaToken, e.RealIP()); err != nil {
-		return fail(e, domain.ErrForbidden)
+		return fail(e, a.Service.RecordRegistrationFailure(e.Request.Context(), "captcha_failed", domain.ErrForbidden))
 	}
 	created, err := a.Service.Register(e.Request.Context(), value)
 	if err != nil {
@@ -1192,7 +1195,7 @@ func (a *API) listGroupRoles(e *core.RequestEvent) error {
 func (a *API) createGroupRole(e *core.RequestEvent) error {
 	var value domain.Role
 	if e.BindBody(&value) != nil {
-		return fail(e, domain.ErrInvalid)
+		return rejectBody(e, a.Service, "role.created", "group_role", "")
 	}
 	value.GroupID = groupID(e)
 	v, err := a.Service.CreateGroupRole(e.Request.Context(), authID(e), value)
@@ -1204,7 +1207,7 @@ func (a *API) createGroupRole(e *core.RequestEvent) error {
 func (a *API) updateGroupRole(e *core.RequestEvent) error {
 	var value domain.Role
 	if e.BindBody(&value) != nil {
-		return fail(e, domain.ErrInvalid)
+		return rejectBody(e, a.Service, "role.updated", "group_role", e.Request.PathValue("id"))
 	}
 	value.ID = e.Request.PathValue("id")
 	v, err := a.Service.UpdateGroupRole(e.Request.Context(), authID(e), value)
@@ -1224,7 +1227,7 @@ func (a *API) assignGroupRole(e *core.RequestEvent) error {
 		RoleID string `json:"roleId"`
 	}
 	if e.BindBody(&body) != nil || body.RoleID == "" {
-		return fail(e, domain.ErrInvalid)
+		return rejectBody(e, a.Service, "role.assigned", "membership", e.Request.PathValue("userId"))
 	}
 	if err := a.Service.AssignGroupRole(e.Request.Context(), authID(e), groupID(e), e.Request.PathValue("userId"), body.RoleID); err != nil {
 		return fail(e, err)
@@ -1254,7 +1257,7 @@ func (a *API) createOwnershipTransfer(e *core.RequestEvent) error {
 		ToUserID string `json:"toUserId"`
 	}
 	if e.BindBody(&body) != nil || body.ToUserID == "" {
-		return fail(e, domain.ErrInvalid)
+		return rejectBody(e, a.Service, "ownership_transfer.created", "group", groupID(e))
 	}
 	transfer, err := a.Service.CreateOwnershipTransfer(e.Request.Context(), authID(e), groupID(e), body.ToUserID)
 	if err != nil {
@@ -1267,7 +1270,7 @@ func (a *API) respondOwnershipTransfer(e *core.RequestEvent) error {
 		Accept bool `json:"accept"`
 	}
 	if e.BindBody(&body) != nil {
-		return fail(e, domain.ErrInvalid)
+		return rejectBody(e, a.Service, "ownership_transfer.responded", "ownership_transfer", e.Request.PathValue("id"))
 	}
 	transfer, err := a.Service.RespondOwnershipTransfer(e.Request.Context(), authID(e), e.Request.PathValue("id"), body.Accept)
 	if err != nil {
@@ -1294,7 +1297,7 @@ func (a *API) createMemberTransfer(e *core.RequestEvent) error {
 		ToUserID   string `json:"toUserId"`
 	}
 	if e.BindBody(&body) != nil || body.FromUserID == "" || body.ToUserID == "" {
-		return fail(e, domain.ErrInvalid)
+		return rejectBody(e, a.Service, "member_transfer.created", "group", groupID(e))
 	}
 	transfer, err := a.Service.CreateMemberTransfer(e.Request.Context(), authID(e), groupID(e), body.FromUserID, body.ToUserID)
 	if err != nil {
@@ -1307,7 +1310,7 @@ func (a *API) respondMemberTransfer(e *core.RequestEvent) error {
 		Accept bool `json:"accept"`
 	}
 	if e.BindBody(&body) != nil {
-		return fail(e, domain.ErrInvalid)
+		return rejectBody(e, a.Service, "member_transfer.responded", "member_transfer", e.Request.PathValue("id"))
 	}
 	transfer, err := a.Service.RespondMemberTransfer(e.Request.Context(), authID(e), e.Request.PathValue("id"), body.Accept)
 	if err != nil {
@@ -1353,7 +1356,7 @@ func (a *API) listPersonalSubscriptions(e *core.RequestEvent) error {
 func (a *API) createPersonalSubscription(e *core.RequestEvent) error {
 	var v domain.Subscription
 	if e.BindBody(&v) != nil {
-		return fail(e, domain.ErrInvalid)
+		return rejectBody(e, a.Service, "subscription.created", "subscription", "")
 	}
 	created, err := a.Service.CreateSubscription(e.Request.Context(), authID(e), v)
 	if err != nil {
@@ -1364,7 +1367,7 @@ func (a *API) createPersonalSubscription(e *core.RequestEvent) error {
 func (a *API) createSubscription(e *core.RequestEvent) error {
 	var v domain.Subscription
 	if err := e.BindBody(&v); err != nil {
-		return fail(e, domain.ErrInvalid)
+		return rejectBody(e, a.Service, "subscription.created", "subscription", "")
 	}
 	v.GroupID = groupID(e)
 	created, err := a.Service.CreateSubscription(e.Request.Context(), authID(e), v)
@@ -1376,7 +1379,7 @@ func (a *API) createSubscription(e *core.RequestEvent) error {
 func (a *API) updateSubscription(e *core.RequestEvent) error {
 	var v domain.Subscription
 	if err := e.BindBody(&v); err != nil {
-		return fail(e, domain.ErrInvalid)
+		return rejectBody(e, a.Service, "subscription.updated", "subscription", e.Request.PathValue("id"))
 	}
 	v.ID = e.Request.PathValue("id")
 	updated, err := a.Service.UpdateSubscription(e.Request.Context(), authID(e), v)
@@ -1390,7 +1393,7 @@ func (a *API) stopSubscription(e *core.RequestEvent) error {
 		EndsOn string `json:"endsOn"`
 	}
 	if e.BindBody(&body) != nil {
-		return fail(e, domain.ErrInvalid)
+		return rejectBody(e, a.Service, "subscription.stop_scheduled", "subscription", e.Request.PathValue("id"))
 	}
 	updated, err := a.Service.StopSubscription(e.Request.Context(), authID(e), e.Request.PathValue("id"), body.EndsOn)
 	if err != nil {
@@ -1443,7 +1446,7 @@ func (a *API) listPersonalExpenses(e *core.RequestEvent) error {
 func (a *API) createPersonalExpense(e *core.RequestEvent) error {
 	var v domain.Expense
 	if e.BindBody(&v) != nil {
-		return fail(e, domain.ErrInvalid)
+		return rejectBody(e, a.Service, "expense.created", "expense", "")
 	}
 	if v.PaidBy == "" {
 		v.PaidBy = authID(e)
@@ -1482,24 +1485,6 @@ func (a *API) createPersonalIncome(e *core.RequestEvent) error {
 		return fail(e, err)
 	}
 	return ok(e, http.StatusCreated, created, nil)
-}
-func (a *API) updatePersonalIncome(e *core.RequestEvent) error {
-	var v domain.Income
-	if err := e.BindBody(&v); err != nil {
-		return fail(e, domain.ErrInvalid)
-	}
-	v.ID = e.Request.PathValue("id")
-	updated, err := a.Service.UpdateIncome(e.Request.Context(), authID(e), v)
-	if err != nil {
-		return fail(e, err)
-	}
-	return ok(e, http.StatusOK, updated, nil)
-}
-func (a *API) deletePersonalIncome(e *core.RequestEvent) error {
-	if err := a.Service.DeleteIncome(e.Request.Context(), authID(e), e.Request.PathValue("id")); err != nil {
-		return fail(e, err)
-	}
-	return noContent(e)
 }
 func (a *API) personalLedger(e *core.RequestEvent) error {
 	all, err := personalAllScope(e)
@@ -1550,7 +1535,7 @@ func (a *API) groupLedger(e *core.RequestEvent) error {
 func (a *API) createExpense(e *core.RequestEvent) error {
 	var v domain.Expense
 	if err := e.BindBody(&v); err != nil {
-		return fail(e, domain.ErrInvalid)
+		return rejectBody(e, a.Service, "expense.created", "expense", "")
 	}
 	v.GroupID = groupID(e)
 	if v.PaidBy == "" {
@@ -1565,7 +1550,7 @@ func (a *API) createExpense(e *core.RequestEvent) error {
 func (a *API) updateExpense(e *core.RequestEvent) error {
 	var v domain.Expense
 	if err := e.BindBody(&v); err != nil {
-		return fail(e, domain.ErrInvalid)
+		return rejectBody(e, a.Service, "expense.updated", "expense", e.Request.PathValue("id"))
 	}
 	v.ID = e.Request.PathValue("id")
 	updated, err := a.Service.UpdateExpense(e.Request.Context(), authID(e), v)
@@ -1640,7 +1625,7 @@ func (a *API) requestSettlementVoid(e *core.RequestEvent) error {
 		Reason string `json:"reason"`
 	}
 	if e.Request.ContentLength != 0 && e.BindBody(&input) != nil {
-		return fail(e, domain.ErrInvalid)
+		return rejectBody(e, a.Service, "settlement.void_requested", "settlement", e.Request.PathValue("id"))
 	}
 	value, err := a.Service.RequestSettlementVoid(e.Request.Context(), authID(e), e.Request.PathValue("id"), input.Reason)
 	if err != nil {
@@ -1654,7 +1639,7 @@ func (a *API) respondSettlementReview(e *core.RequestEvent) error {
 		Reason   string `json:"reason"`
 	}
 	if e.BindBody(&input) != nil {
-		return fail(e, domain.ErrInvalid)
+		return rejectBody(e, a.Service, "settlement.review.respond", "settlement", e.Request.PathValue("id"))
 	}
 	value, err := a.Service.RespondSettlementReview(e.Request.Context(), authID(e), e.Request.PathValue("id"), input.Decision, input.Reason)
 	if err != nil {
@@ -1671,7 +1656,7 @@ func (a *API) withdrawSettlementReview(e *core.RequestEvent) error {
 func (a *API) createSettlement(e *core.RequestEvent) error {
 	var value domain.Settlement
 	if e.BindBody(&value) != nil {
-		return fail(e, domain.ErrInvalid)
+		return rejectBody(e, a.Service, "settlement.created", "settlement", "")
 	}
 	value.GroupID = groupID(e)
 	created, err := a.Service.CreateSettlement(e.Request.Context(), authID(e), value)
@@ -1683,7 +1668,7 @@ func (a *API) createSettlement(e *core.RequestEvent) error {
 func (a *API) updateSettlement(e *core.RequestEvent) error {
 	var value domain.Settlement
 	if e.BindBody(&value) != nil {
-		return fail(e, domain.ErrInvalid)
+		return rejectBody(e, a.Service, "settlement.updated", "settlement", e.Request.PathValue("id"))
 	}
 	updated, err := a.Service.UpdateSettlement(e.Request.Context(), authID(e), e.Request.PathValue("id"), value)
 	if err != nil {
@@ -1734,7 +1719,7 @@ func (a *API) listSystemRoles(e *core.RequestEvent) error {
 func (a *API) createSystemRole(e *core.RequestEvent) error {
 	var value domain.Role
 	if e.BindBody(&value) != nil {
-		return fail(e, domain.ErrInvalid)
+		return rejectBody(e, a.Service, "system_role.created", "system_role", "")
 	}
 	v, err := a.Service.CreateSystemRole(e.Request.Context(), authID(e), value)
 	if err != nil {
@@ -1745,7 +1730,7 @@ func (a *API) createSystemRole(e *core.RequestEvent) error {
 func (a *API) updateSystemRole(e *core.RequestEvent) error {
 	var value domain.Role
 	if e.BindBody(&value) != nil {
-		return fail(e, domain.ErrInvalid)
+		return rejectBody(e, a.Service, "system_role.updated", "system_role", e.Request.PathValue("id"))
 	}
 	value.ID = e.Request.PathValue("id")
 	v, err := a.Service.UpdateSystemRole(e.Request.Context(), authID(e), value)
@@ -1765,7 +1750,7 @@ func (a *API) assignSystemRole(e *core.RequestEvent) error {
 		RoleID string `json:"roleId"`
 	}
 	if e.BindBody(&body) != nil || body.RoleID == "" {
-		return fail(e, domain.ErrInvalid)
+		return rejectBody(e, a.Service, "system_role.assigned", "user", e.Request.PathValue("userId"))
 	}
 	if err := a.Service.AssignSystemRole(e.Request.Context(), authID(e), e.Request.PathValue("userId"), body.RoleID); err != nil {
 		return fail(e, err)
@@ -1813,16 +1798,16 @@ func (a *API) getSystemSettings(e *core.RequestEvent) error {
 func (a *API) updateSystemSettings(e *core.RequestEvent) error {
 	raw, err := io.ReadAll(io.LimitReader(e.Request.Body, 1<<20))
 	if err != nil || len(raw) == 1<<20 {
-		return fail(e, domain.ErrInvalid)
+		return rejectBody(e, a.Service, "system.settings.updated", "system_settings", "primary")
 	}
 	var provided map[string]json.RawMessage
 	if json.Unmarshal(raw, &provided) != nil {
-		return fail(e, domain.ErrInvalid)
+		return rejectBody(e, a.Service, "system.settings.updated", "system_settings", "primary")
 	}
 	e.Request.Body = io.NopCloser(bytes.NewReader(raw))
 	var value domain.SystemSettings
 	if e.BindBody(&value) != nil {
-		return fail(e, domain.ErrInvalid)
+		return rejectBody(e, a.Service, "system.settings.updated", "system_settings", "primary")
 	}
 	if _, exists := provided["allowPasswordReset"]; !exists {
 		current, err := a.Service.GetSystemSettings(e.Request.Context(), authID(e))
@@ -1842,9 +1827,9 @@ func (a *API) recoverSystemAdmin(e *core.RequestEvent) error {
 		UserID string `json:"userId"`
 	}
 	if e.BindBody(&body) != nil || body.UserID == "" {
-		return fail(e, domain.ErrInvalid)
+		return fail(e, a.Service.RecordAdminRecoveryRequestFailure(e.Request.Context(), authID(e)))
 	}
-	if err := a.Service.RecoverSystemAdmin(e.Request.Context(), body.UserID); err != nil {
+	if err := a.Service.RecoverSystemAdmin(e.Request.Context(), authID(e), body.UserID); err != nil {
 		return fail(e, err)
 	}
 	return noContent(e)

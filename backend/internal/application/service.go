@@ -109,6 +109,14 @@ func historicalSubscriptionChangeSummary(before, after *domain.Subscription, eff
 }
 
 func (s *Service) CreateGroup(ctx context.Context, userID string, group domain.Group) (*domain.Group, error) {
+	created, err := s.createGroup(ctx, userID, group)
+	if err != nil {
+		return nil, s.auditedFailure(ctx, userID, "", "group.created", "group", "", failureReason(err), err)
+	}
+	return created, nil
+}
+
+func (s *Service) createGroup(ctx context.Context, userID string, group domain.Group) (*domain.Group, error) {
 	group.Name = strings.TrimSpace(group.Name)
 	if group.Timezone == "" {
 		if user, err := s.Stores.Users.Get(ctx, userID); err == nil {
@@ -132,12 +140,15 @@ func (s *Service) CreateGroup(ctx context.Context, userID string, group domain.G
 		if err := s.Stores.Groups.Create(tx, &group); err != nil {
 			return err
 		}
-		return s.Stores.Memberships.Create(tx, &domain.Membership{GroupID: group.ID, UserID: userID, Role: domain.RoleOwner})
+		if err := s.Stores.Memberships.Create(tx, &domain.Membership{GroupID: group.ID, UserID: userID, Role: domain.RoleOwner}); err != nil {
+			return err
+		}
+		return s.audit(tx, userID, group.ID, "group.created", "group", group.ID, "success", encodeAuditSummary(map[string]any{"name": group.Name, "currency": group.Currency, "timezone": group.Timezone}, nil))
 	})
-	if err == nil {
-		s.audit(ctx, userID, group.ID, "group.created", "group", group.ID, "success", encodeAuditSummary(map[string]any{"name": group.Name, "currency": group.Currency, "timezone": group.Timezone}, nil))
+	if err != nil {
+		return nil, err
 	}
-	return &group, err
+	return &group, nil
 }
 
 func (s *Service) ListLinkedProviders(ctx context.Context, userID string) ([]domain.LinkedProvider, error) {
@@ -192,6 +203,14 @@ func (s *Service) GetGroup(ctx context.Context, userID, id string) (*domain.Grou
 }
 
 func (s *Service) UpdateGroup(ctx context.Context, userID string, group domain.Group) (*domain.Group, error) {
+	updated, err := s.updateGroup(ctx, userID, group)
+	if err != nil {
+		return nil, s.auditedFailure(ctx, userID, group.ID, "group.updated", "group", group.ID, failureReason(err), err)
+	}
+	return updated, nil
+}
+
+func (s *Service) updateGroup(ctx context.Context, userID string, group domain.Group) (*domain.Group, error) {
 	if err := s.groupPermission(ctx, userID, group.ID, "group.settings.manage"); err != nil {
 		return nil, err
 	}
@@ -255,32 +274,33 @@ func (s *Service) UpdateGroup(ctx context.Context, userID string, group domain.G
 
 func (s *Service) DeleteGroup(ctx context.Context, userID, id string) error {
 	if err := s.role(ctx, id, userID, true); err != nil {
-		return err
+		return s.auditedFailure(ctx, userID, id, "group.deleted", "group", id, failureReason(err), err)
 	}
 	attachments, err := s.Stores.Attachments.ListGroup(ctx, id)
 	if err != nil {
-		return err
+		return s.auditedFailure(ctx, userID, id, "group.deleted", "group", id, failureReason(err), err)
 	}
 	if len(attachments) > 0 {
 		for _, permission := range []string{"ledger.attachments.read", "ledger.attachments.delete"} {
 			if err = s.groupPermission(ctx, userID, id, permission); err != nil {
-				if auditErr := s.audit(ctx, userID, id, "group.deleted", "group", id, "failure", encodeAuditSummary(map[string]any{"reason": "attachment_permission_denied"}, nil)); auditErr != nil {
-					return auditErr
-				}
-				return err
+				return s.auditedFailure(ctx, userID, id, "group.deleted", "group", id, "attachment_permission_denied", err)
 			}
 		}
 	}
-	deleted, deletedErr := s.Stores.Groups.Get(ctx, id)
-	err = s.Stores.Groups.Delete(ctx, id)
-	if err == nil {
-		details := map[string]any(nil)
-		if deletedErr == nil {
-			details = map[string]any{"name": deleted.Name}
-		}
-		s.audit(ctx, userID, id, "group.deleted", "group", id, "success", encodeAuditSummary(details, nil))
+	deleted, err := s.Stores.Groups.Get(ctx, id)
+	if err != nil {
+		return s.auditedFailure(ctx, userID, id, "group.deleted", "group", id, failureReason(err), err)
 	}
-	return err
+	err = s.Stores.Transactions.Within(ctx, func(tx context.Context) error {
+		if deleteErr := s.Stores.Groups.Delete(tx, id); deleteErr != nil {
+			return deleteErr
+		}
+		return s.audit(tx, userID, "", "group.deleted", "group", id, "success", encodeAuditSummary(map[string]any{"name": deleted.Name}, nil))
+	})
+	if err != nil {
+		return s.auditedFailure(ctx, userID, id, "group.deleted", "group", id, failureReason(err), err)
+	}
+	return nil
 }
 
 // ListMembers hides bound placeholders from the members-list display: once a
@@ -328,6 +348,13 @@ func (s *Service) ListMembers(ctx context.Context, userID, groupID string, page 
 	return ports.Page[domain.Membership]{Items: items[start:end], Page: page.Page, PerPage: page.PerPage, TotalItems: total, TotalPages: pages}, nil
 }
 func (s *Service) RemoveMember(ctx context.Context, userID, groupID, memberID string) error {
+	if err := s.removeMember(ctx, userID, groupID, memberID); err != nil {
+		return s.auditedFailure(ctx, userID, groupID, "member.removed", "membership", memberID, failureReason(err), err)
+	}
+	return nil
+}
+
+func (s *Service) removeMember(ctx context.Context, userID, groupID, memberID string) error {
 	if err := s.groupPermission(ctx, userID, groupID, "group.members.manage"); err != nil {
 		return err
 	}
@@ -349,7 +376,12 @@ func (s *Service) RemoveMember(ctx context.Context, userID, groupID, memberID st
 	if memberErr == nil && member.Placeholder && member.LinkedUserID != "" {
 		return domain.ErrConflict
 	}
-	if err = s.Stores.Memberships.Delete(ctx, groupID, memberID); err != nil {
+	if err = s.Stores.Transactions.Within(ctx, func(tx context.Context) error {
+		if deleteErr := s.Stores.Memberships.Delete(tx, groupID, memberID); deleteErr != nil {
+			return deleteErr
+		}
+		return s.audit(tx, userID, groupID, "member.removed", "membership", memberID, "success", encodeAuditSummary(map[string]any{"role": string(role)}, nil))
+	}); err != nil {
 		return err
 	}
 	// An unbound placeholder has no other purpose once its membership is
@@ -357,7 +389,6 @@ func (s *Service) RemoveMember(ctx context.Context, userID, groupID, memberID st
 	if memberErr == nil && member.Placeholder && member.LinkedUserID == "" {
 		_ = s.Stores.Users.Delete(ctx, memberID)
 	}
-	s.audit(ctx, userID, groupID, "member.removed", "membership", memberID, "success", encodeAuditSummary(map[string]any{"role": string(role)}, nil))
 	return nil
 }
 
@@ -369,6 +400,14 @@ func (s *Service) RemoveMember(ctx context.Context, userID, groupID, memberID st
 // any other member; it just can't log in. See CollaborationService.accept
 // for how it later gets bound to a real account.
 func (s *Service) CreateTempMember(ctx context.Context, userID, groupID, displayName string) (*domain.Membership, error) {
+	membership, err := s.createTempMember(ctx, userID, groupID, displayName)
+	if err != nil {
+		return nil, s.auditedFailure(ctx, userID, groupID, "temp_member.created", "membership", "", failureReason(err), err)
+	}
+	return membership, nil
+}
+
+func (s *Service) createTempMember(ctx context.Context, userID, groupID, displayName string) (*domain.Membership, error) {
 	if err := s.groupPermission(ctx, userID, groupID, "group.members.manage"); err != nil {
 		return nil, err
 	}
@@ -376,16 +415,21 @@ func (s *Service) CreateTempMember(ctx context.Context, userID, groupID, display
 	if displayName == "" {
 		return nil, domain.ErrInvalid
 	}
-	placeholder, err := s.Stores.Users.CreatePlaceholder(ctx, displayName)
+	membership := &domain.Membership{GroupID: groupID, Role: domain.RoleMember}
+	err := s.Stores.Transactions.Within(ctx, func(tx context.Context) error {
+		placeholder, createErr := s.Stores.Users.CreatePlaceholder(tx, displayName)
+		if createErr != nil {
+			return createErr
+		}
+		membership.UserID, membership.User = placeholder.ID, placeholder
+		if createErr = s.Stores.Memberships.Create(tx, membership); createErr != nil {
+			return createErr
+		}
+		return s.audit(tx, userID, groupID, "temp_member.created", "membership", membership.ID, "success", encodeAuditSummary(map[string]any{"name": displayName}, nil))
+	})
 	if err != nil {
 		return nil, err
 	}
-	membership := &domain.Membership{GroupID: groupID, UserID: placeholder.ID, Role: domain.RoleMember}
-	if err = s.Stores.Memberships.Create(ctx, membership); err != nil {
-		return nil, err
-	}
-	membership.User = placeholder
-	s.audit(ctx, userID, groupID, "temp_member.created", "membership", membership.ID, "success", encodeAuditSummary(map[string]any{"name": displayName}, nil))
 	return membership, nil
 }
 
@@ -393,6 +437,14 @@ func validSubscription(v *domain.Subscription) bool {
 	return strings.TrimSpace(v.Name) != "" && v.AmountMinor >= 0 && domain.IsCurrency(v.Currency) && domain.ValidBillingCycle(v.BillingCycle, v.BillingInterval) && (v.Status == domain.SubscriptionActive || v.Status == domain.SubscriptionPaused || v.Status == domain.SubscriptionCancelled) && (!v.StartsOn.IsZero() || !v.NextBilling.IsZero())
 }
 func (s *Service) CreateSubscription(ctx context.Context, userID string, v domain.Subscription) (*domain.Subscription, error) {
+	created, err := s.createSubscription(ctx, userID, v)
+	if err != nil {
+		return nil, s.auditedFailure(ctx, userID, v.GroupID, "subscription.created", "subscription", "", failureReason(err), err)
+	}
+	return created, nil
+}
+
+func (s *Service) createSubscription(ctx context.Context, userID string, v domain.Subscription) (*domain.Subscription, error) {
 	if v.RateMode == "" {
 		v.RateMode = domain.RateAutomatic
 	}
@@ -480,12 +532,16 @@ func (s *Service) CreateSubscription(ctx context.Context, userID string, v domai
 		// postOccurrenceAt requires one to price and split any occurrence it
 		// posts, whether that's the regular cron or a backfill.
 		revision := subscriptionRevision(v, "future", v.NextBilling, nil)
-		return s.Stores.Subscriptions.CreateRevision(tx, &revision)
+		if revisionErr := s.Stores.Subscriptions.CreateRevision(tx, &revision); revisionErr != nil {
+			return revisionErr
+		}
+		if auditErr := s.audit(tx, userID, v.GroupID, "subscription.created", "subscription", v.ID, "success", encodeAuditSummary(map[string]any{"name": v.Name, "amount_minor": v.AmountMinor, "currency": string(v.Currency), "billing_cycle": v.BillingCycle, "split_mode": v.SplitMode}, nil)); auditErr != nil {
+			return auditErr
+		}
+		return s.audit(tx, userID, v.GroupID, "subscription.version_created", "subscription", v.ID, "success", encodeAuditSummary(map[string]any{"scope": "future", "effective_billing_at": v.NextBilling.Format("2006-01-02"), "name": v.Name, "amount_minor": v.AmountMinor, "currency": string(v.Currency), "paid_by": v.PaidBy}, nil))
 	}); err != nil {
 		return nil, err
 	}
-	s.audit(ctx, userID, v.GroupID, "subscription.created", "subscription", v.ID, "success", encodeAuditSummary(map[string]any{"name": v.Name, "amount_minor": v.AmountMinor, "currency": string(v.Currency), "billing_cycle": v.BillingCycle, "split_mode": v.SplitMode}, nil))
-	s.audit(ctx, userID, v.GroupID, "subscription.version_created", "subscription", v.ID, "success", encodeAuditSummary(map[string]any{"scope": "future", "effective_billing_at": v.NextBilling.Format("2006-01-02"), "name": v.Name, "amount_minor": v.AmountMinor, "currency": string(v.Currency), "paid_by": v.PaidBy}, nil))
 	return &v, nil
 }
 func (s *Service) ListPersonalSubscriptions(ctx context.Context, userID string, page ports.PageRequest) (ports.Page[domain.Subscription], error) {
@@ -577,8 +633,7 @@ func (s *Service) StopSubscription(ctx context.Context, userID, id, endsOn strin
 	historical := value.Before(v.NextBilling)
 	if historical && v.GroupID != "" {
 		if permErr := s.groupPermission(ctx, userID, v.GroupID, "ledger.records.historical_write"); permErr != nil {
-			s.audit(ctx, userID, v.GroupID, "subscription.stop_scheduled", "subscription", v.ID, "failure", encodeAuditSummary(map[string]any{"ends_on": value.Format("2006-01-02")}, nil))
-			return nil, permErr
+			return nil, s.auditedFailureDetails(ctx, userID, v.GroupID, "subscription.stop_scheduled", "subscription", v.ID, map[string]any{"ends_on": value.Format("2006-01-02")}, permErr)
 		}
 	}
 	from := v.NextBilling.In(location)
@@ -603,32 +658,48 @@ func (s *Service) StopSubscription(ctx context.Context, userID, id, endsOn strin
 		return nil, domain.ErrInvalid
 	}
 	v.EndsOn = &value
-	if err = s.Stores.Subscriptions.Update(ctx, v); err != nil {
-		return nil, err
+	if err = s.Stores.Transactions.Within(ctx, func(tx context.Context) error {
+		if updateErr := s.Stores.Subscriptions.Update(tx, v); updateErr != nil {
+			return updateErr
+		}
+		return s.audit(tx, userID, v.GroupID, "subscription.stop_scheduled", "subscription", v.ID, "success", encodeAuditSummary(map[string]any{"ends_on": value.Format("2006-01-02"), "historical": historical}, nil))
+	}); err != nil {
+		return nil, s.auditedFailureDetails(ctx, userID, v.GroupID, "subscription.stop_scheduled", "subscription", v.ID, map[string]any{"ends_on": value.Format("2006-01-02")}, err)
 	}
-	s.audit(ctx, userID, v.GroupID, "subscription.stop_scheduled", "subscription", v.ID, "success", encodeAuditSummary(map[string]any{"ends_on": value.Format("2006-01-02"), "historical": historical}, nil))
 	v.LifecycleStatus = domain.SubscriptionLifecycle(*v, s.Now())
 	return v, nil
 }
 func (s *Service) ResumeSubscription(ctx context.Context, userID, id string) (*domain.Subscription, error) {
+	v, group, err := s.resumeSubscription(ctx, userID, id)
+	if err != nil {
+		return nil, s.auditedFailure(ctx, userID, group, "subscription.stop_cancelled", "subscription", id, failureReason(err), err)
+	}
+	return v, nil
+}
+
+func (s *Service) resumeSubscription(ctx context.Context, userID, id string) (*domain.Subscription, string, error) {
 	v, err := s.Stores.Subscriptions.Get(ctx, id)
 	if err != nil {
-		return nil, err
+		return nil, "", err
 	}
 	if v.GroupID == "" {
 		if v.OwnerID != userID {
-			return nil, domain.ErrForbidden
+			return nil, "", domain.ErrForbidden
 		}
 	} else if err = s.groupPermission(ctx, userID, v.GroupID, "ledger.subscriptions.write"); err != nil {
-		return nil, err
+		return nil, v.GroupID, err
 	}
 	v.EndsOn = nil
-	if err = s.Stores.Subscriptions.Update(ctx, v); err != nil {
-		return nil, err
+	if err = s.Stores.Transactions.Within(ctx, func(tx context.Context) error {
+		if updateErr := s.Stores.Subscriptions.Update(tx, v); updateErr != nil {
+			return updateErr
+		}
+		return s.audit(tx, userID, v.GroupID, "subscription.stop_cancelled", "subscription", v.ID, "success", encodeAuditSummary(map[string]any{"name": v.Name}, nil))
+	}); err != nil {
+		return nil, v.GroupID, err
 	}
-	s.audit(ctx, userID, v.GroupID, "subscription.stop_cancelled", "subscription", v.ID, "success", encodeAuditSummary(map[string]any{"name": v.Name}, nil))
 	v.LifecycleStatus = domain.SubscriptionLifecycle(*v, s.Now())
-	return v, nil
+	return v, v.GroupID, nil
 }
 func (s *Service) ListSubscriptions(ctx context.Context, userID, groupID string, page ports.PageRequest) (ports.Page[domain.Subscription], error) {
 	if err := s.groupPermission(ctx, userID, groupID, "ledger.subscriptions.read"); err != nil {
@@ -739,8 +810,7 @@ func (s *Service) UpdateSubscription(ctx context.Context, userID string, v domai
 		historical = effective.Before(current.NextBilling)
 		if historical {
 			if err = s.groupPermission(ctx, userID, current.GroupID, "ledger.records.historical_write"); err != nil {
-				s.audit(ctx, userID, current.GroupID, "subscription.updated", "subscription", current.ID, "failure", encodeAuditSummary(historicalSubscriptionDetails(current, effective), nil))
-				return nil, err
+				return nil, s.auditedFailureDetails(ctx, userID, current.GroupID, "subscription.updated", "subscription", current.ID, historicalSubscriptionDetails(current, effective), err)
 			}
 			// A historical edit may target just that one period (one_off),
 			// or "this period onward" / "this period through some later
@@ -755,8 +825,7 @@ func (s *Service) UpdateSubscription(ctx context.Context, userID string, v domai
 		if scope == "future" && v.EndBillingAt != nil {
 			end := v.EndBillingAt.In(location)
 			if end.Before(effective) || !subscriptionBillingDateAllowed(*current, end, location, true) {
-				s.audit(ctx, userID, current.GroupID, "subscription.updated", "subscription", current.ID, "failure", encodeAuditSummary(map[string]any{"effective_billing_at": effective.Format("2006-01-02"), "end_billing_at": end.Format("2006-01-02")}, nil))
-				return nil, domain.ErrInvalid
+				return nil, s.auditedFailureDetails(ctx, userID, current.GroupID, "subscription.updated", "subscription", current.ID, map[string]any{"effective_billing_at": effective.Format("2006-01-02"), "end_billing_at": end.Format("2006-01-02")}, domain.ErrInvalid)
 			}
 			endBilling = &end
 		}
@@ -775,6 +844,14 @@ func (s *Service) UpdateSubscription(ctx context.Context, userID string, v domai
 	updatesLiveDefaults := v.GroupID == "" || (scope == "future" &&
 		!effective.After(current.NextBilling) &&
 		(endBilling == nil || !endBilling.Before(current.NextBilling)))
+	versionEffective := effective
+	if v.GroupID == "" {
+		versionEffective = v.NextBilling // matches the "future" revision actually created below for a personal edit
+	}
+	versionDetails := map[string]any{"scope": scope, "effective_billing_at": versionEffective.Format("2006-01-02"), "name": v.Name, "amount_minor": v.AmountMinor, "currency": string(v.Currency), "paid_by": v.PaidBy}
+	if endBilling != nil {
+		versionDetails["end_billing_at"] = endBilling.Format("2006-01-02")
+	}
 	if err = s.Stores.Transactions.Within(ctx, func(tx context.Context) error {
 		if updatesLiveDefaults {
 			if updateErr := s.Stores.Subscriptions.Update(tx, &v); updateErr != nil {
@@ -789,29 +866,27 @@ func (s *Service) UpdateSubscription(ctx context.Context, userID string, v domai
 			// postings and backfills would keep pricing off the stale
 			// revision from whenever the subscription was first created.
 			revision := subscriptionRevision(v, "future", v.NextBilling, nil)
-			return s.Stores.Subscriptions.CreateRevision(tx, &revision)
+			if createErr := s.Stores.Subscriptions.CreateRevision(tx, &revision); createErr != nil {
+				return createErr
+			}
+		} else {
+			revision := subscriptionRevision(v, scope, effective, endBilling)
+			if createErr := s.Stores.Subscriptions.CreateRevision(tx, &revision); createErr != nil {
+				return createErr
+			}
+			if historical {
+				if regenerateErr := s.regeneratePostedOccurrences(tx, &v, userID); regenerateErr != nil {
+					return regenerateErr
+				}
+			}
 		}
-		revision := subscriptionRevision(v, scope, effective, endBilling)
-		if createErr := s.Stores.Subscriptions.CreateRevision(tx, &revision); createErr != nil {
-			return createErr
+		if auditErr := s.audit(tx, userID, v.GroupID, "subscription.updated", "subscription", v.ID, "success", historicalSubscriptionChangeSummary(current, &v, versionEffective)); auditErr != nil {
+			return auditErr
 		}
-		if historical {
-			return s.regeneratePostedOccurrences(tx, &v, userID)
-		}
-		return nil
+		return s.audit(tx, userID, v.GroupID, "subscription.version_created", "subscription", v.ID, "success", encodeAuditSummary(versionDetails, nil))
 	}); err != nil {
-		return nil, err
+		return nil, s.auditedFailure(ctx, userID, current.GroupID, "subscription.updated", "subscription", current.ID, failureReason(err), err)
 	}
-	versionEffective := effective
-	if v.GroupID == "" {
-		versionEffective = v.NextBilling // matches the "future" revision actually created above for a personal edit
-	}
-	s.audit(ctx, userID, v.GroupID, "subscription.updated", "subscription", v.ID, "success", historicalSubscriptionChangeSummary(current, &v, versionEffective))
-	versionDetails := map[string]any{"scope": scope, "effective_billing_at": versionEffective.Format("2006-01-02"), "name": v.Name, "amount_minor": v.AmountMinor, "currency": string(v.Currency), "paid_by": v.PaidBy}
-	if endBilling != nil {
-		versionDetails["end_billing_at"] = endBilling.Format("2006-01-02")
-	}
-	s.audit(ctx, userID, v.GroupID, "subscription.version_created", "subscription", v.ID, "success", encodeAuditSummary(versionDetails, nil))
 	return &v, nil
 }
 func subscriptionRevision(v domain.Subscription, scope string, effective time.Time, endBilling *time.Time) domain.SubscriptionRevision {
@@ -958,6 +1033,14 @@ func (s *Service) hydrateExpense(ctx context.Context, v *domain.Expense) error {
 	return nil
 }
 func (s *Service) CreateExpense(ctx context.Context, userID string, v domain.Expense) (*domain.Expense, error) {
+	created, err := s.createExpense(ctx, userID, v)
+	if err != nil {
+		return nil, s.auditedFailure(ctx, userID, v.GroupID, "expense.created", "expense", "", failureReason(err), err)
+	}
+	return created, nil
+}
+
+func (s *Service) createExpense(ctx context.Context, userID string, v domain.Expense) (*domain.Expense, error) {
 	if v.RateMode == "" {
 		v.RateMode = domain.RateAutomatic
 	}
@@ -1021,14 +1104,16 @@ func (s *Service) CreateExpense(ctx context.Context, userID string, v domain.Exp
 		if err := s.Stores.Expenses.Create(tx, &v); err != nil {
 			return err
 		}
-		return s.Stores.Expenses.ReplaceSplits(tx, v.ID, v.Splits)
+		if err := s.Stores.Expenses.ReplaceSplits(tx, v.ID, v.Splits); err != nil {
+			return err
+		}
+		return s.audit(tx, userID, v.GroupID, "expense.created", "expense", v.ID, "success", encodeAuditSummary(map[string]any{"title": v.Title, "amount_minor": v.AmountMinor, "currency": string(v.Currency), "incurred_on": v.IncurredOn.Format("2006-01-02"), "split_mode": v.SplitMode}, nil))
 	}); err != nil {
 		return nil, err
 	}
 	for i := range v.Splits {
 		v.Splits[i].ExpenseID = v.ID
 	}
-	s.audit(ctx, userID, v.GroupID, "expense.created", "expense", v.ID, "success", encodeAuditSummary(map[string]any{"title": v.Title, "amount_minor": v.AmountMinor, "currency": string(v.Currency), "incurred_on": v.IncurredOn.Format("2006-01-02"), "split_mode": v.SplitMode}, nil))
 	return &v, nil
 }
 func (s *Service) ListPersonalExpenses(ctx context.Context, userID string, page ports.PageRequest) (ports.Page[domain.Expense], error) {
@@ -1101,8 +1186,7 @@ func (s *Service) UpdateExpense(ctx context.Context, userID string, v domain.Exp
 		historicalUpdate = currentHistorical || requestedHistorical
 		if historicalUpdate {
 			if err = s.groupPermission(ctx, userID, current.GroupID, "ledger.records.historical_write"); err != nil {
-				s.audit(ctx, userID, current.GroupID, "expense.updated", "expense", current.ID, "failure", encodeAuditSummary(map[string]any{"current": historicalExpenseDetails(current), "requested": historicalExpenseDetails(&v)}, nil))
-				return nil, err
+				return nil, s.auditedFailureDetails(ctx, userID, current.GroupID, "expense.updated", "expense", current.ID, map[string]any{"current": historicalExpenseDetails(current), "requested": historicalExpenseDetails(&v)}, err)
 			}
 		}
 		members, memberErr := s.memberIDs(ctx, current.GroupID)
@@ -1159,11 +1243,13 @@ func (s *Service) UpdateExpense(ctx context.Context, userID string, v domain.Exp
 		if updateErr := s.Stores.Expenses.Update(tx, &v); updateErr != nil {
 			return updateErr
 		}
-		return s.Stores.Expenses.ReplaceSplits(tx, v.ID, v.Splits)
+		if replaceErr := s.Stores.Expenses.ReplaceSplits(tx, v.ID, v.Splits); replaceErr != nil {
+			return replaceErr
+		}
+		return s.audit(tx, userID, v.GroupID, "expense.updated", "expense", v.ID, "success", historicalExpenseChangeSummary(current, &v))
 	}); err != nil {
-		return nil, err
+		return nil, s.auditedFailure(ctx, userID, current.GroupID, "expense.updated", "expense", current.ID, failureReason(err), err)
 	}
-	s.audit(ctx, userID, v.GroupID, "expense.updated", "expense", v.ID, "success", historicalExpenseChangeSummary(current, &v))
 	return &v, nil
 }
 func (s *Service) DeleteExpense(ctx context.Context, userID, id string) error {
@@ -1184,8 +1270,7 @@ func (s *Service) DeleteExpense(ctx context.Context, userID, id string) error {
 	}
 	if historical {
 		if err = s.groupPermission(ctx, userID, v.GroupID, "ledger.records.historical_write"); err != nil {
-			s.audit(ctx, userID, v.GroupID, "expense.deleted", "expense", id, "failure", encodeAuditSummary(historicalExpenseDetails(v), nil))
-			return err
+			return s.auditedFailureDetails(ctx, userID, v.GroupID, "expense.deleted", "expense", id, historicalExpenseDetails(v), err)
 		}
 	}
 	typ, targetID, billing := "expense", id, time.Time{}

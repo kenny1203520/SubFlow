@@ -77,8 +77,9 @@ func (s *NotificationDeliveryService) deliver(ctx context.Context, job *domain.N
 	if recipient == "" {
 		recipient = user.Email
 	}
-	subject, body := notificationEmailContent(notification)
-	if err := s.mailer.SendNotification(ctx, recipient, subject, body); err != nil {
+	locale := domain.ResolveLocale(user.Locale)
+	subject, body := notificationEmailContent(notification, locale)
+	if err := s.mailer.SendNotification(ctx, recipient, locale, subject, body); err != nil {
 		return s.retry(ctx, job, notification.GroupID, err)
 	}
 	return s.finish(ctx, job, domain.NotificationEmailSent, "", "success", notification.GroupID, nil)
@@ -157,22 +158,56 @@ func emailRetryDelay(attempt int) time.Duration {
 	return delays[index]
 }
 
-func notificationEmailContent(note *domain.Notification) (string, string) {
-	titles := map[string]string{
-		"account_email_changed":        "Email address changed",
-		"group_invitation":             "Group invitation",
-		"ownership_transfer":           "Ownership transfer request",
-		"member_transfer":              "Member transfer request",
-		"password_changed":             "Password changed",
-		"system_role_changed":          "System role changed",
-		"subscription_post_failed":     "Subscription posting needs attention",
-		"recurring_income_post_failed": "Recurring income posting needs attention",
-	}
-	title := titles[note.Type]
+type notificationEmailMessages struct {
+	subject       string // fmt verb: title
+	body          string // fmt verb: title
+	fallbackTitle string
+	titles        map[string]string
+}
+
+var notificationEmailText = map[string]notificationEmailMessages{
+	domain.LocaleEN: {
+		subject:       "SubFlow: %s",
+		body:          "You have a new SubFlow notice: %s. Sign in to review the details and any available actions.",
+		fallbackTitle: "Important SubFlow notice",
+		titles: map[string]string{
+			"account_email_changed":        "Email address changed",
+			"group_invitation":             "Group invitation",
+			"ownership_transfer":           "Ownership transfer request",
+			"member_transfer":              "Member transfer request",
+			"password_changed":             "Password changed",
+			"system_role_changed":          "System role changed",
+			"subscription_post_failed":     "Subscription posting needs attention",
+			"recurring_income_post_failed": "Recurring income posting needs attention",
+		},
+	},
+	domain.LocaleZhTW: {
+		subject:       "SubFlow：%s",
+		body:          "你有一則新的 SubFlow 通知：%s。請登入查看詳細內容與可執行的操作。",
+		fallbackTitle: "重要的 SubFlow 通知",
+		titles: map[string]string{
+			"account_email_changed":        "電子郵件地址已變更",
+			"group_invitation":             "群組邀請",
+			"ownership_transfer":           "擁有權轉移請求",
+			"member_transfer":              "成員轉移請求",
+			"password_changed":             "密碼已變更",
+			"system_role_changed":          "系統角色已變更",
+			"subscription_post_failed":     "訂閱入帳需要處理",
+			"recurring_income_post_failed": "固定收入入帳需要處理",
+		},
+	},
+}
+
+// notificationEmailContent renders the email in the recipient's stored
+// language. Delivery runs from the scheduler with no request, so a recipient
+// without a preference gets the zh-TW fallback.
+func notificationEmailContent(note *domain.Notification, locale string) (string, string) {
+	text := notificationEmailText[domain.ResolveLocale(locale)]
+	title := text.titles[note.Type]
 	if title == "" {
-		title = "Important SubFlow notice"
+		title = text.fallbackTitle
 	}
-	return "SubFlow: " + title, "You have a new SubFlow notice: " + title + ". Sign in to review the details and any available actions."
+	return fmt.Sprintf(text.subject, title), fmt.Sprintf(text.body, title)
 }
 
 func (s *Service) ListFailedNotificationEmails(ctx context.Context, userID string, req ports.PageRequest) (ports.Page[domain.NotificationEmailJob], error) {

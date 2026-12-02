@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, useId } from 'vue'
 import { useI18n } from '../i18n'
 
 const props = withDefaults(defineProps<{
@@ -21,16 +21,17 @@ function move(date: string, days: number) {
   next.setDate(next.getDate() + days)
   emit('change', `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}-${String(next.getDate()).padStart(2, '0')}`)
 }
+const fieldId = useId()
 </script>
 
 <template>
   <section class="ledger-date-nav card" :aria-busy="loading">
     <div class="ledger-date-nav-main">
       <button class="icon-button ledger-date-step" type="button" :aria-label="tr('previousDay')" :disabled="loading" @click="move(date, -1)">‹</button>
-      <label class="ledger-date-value">
+      <label :for="`${fieldId}-1`" class="ledger-date-value">
         <span class="sr-only">{{ tr('chooseDate') }}</span>
         <span class="ledger-date-display">{{ dateLabel }}</span>
-        <input type="date" :value="date" :disabled="loading" @change="emit('change', ($event.target as HTMLInputElement).value)">
+        <input :id="`${fieldId}-1`" :aria-label="tr('chooseDate')" type="date" :value="date" :disabled="loading" @change="emit('change', ($event.target as HTMLInputElement).value)">
         <small>{{ timezone }} · {{ date }}</small>
       </label>
       <button class="icon-button ledger-date-step" type="button" :aria-label="tr('nextDay')" :disabled="loading" @click="move(date, 1)">›</button>

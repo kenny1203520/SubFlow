@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, useId } from 'vue'
 import { useI18n } from '../i18n'
 
 const props = withDefaults(defineProps<{
@@ -26,13 +26,14 @@ const pages = computed(() => {
 function selectPage(value: number) {
   if (!props.loading && value >= 1 && value <= props.totalPages && value !== props.page) emit('page', value)
 }
+const fieldId = useId()
 </script>
 
 <template>
   <div class="share-pagination" :class="{ 'is-loading': loading }">
-    <label class="share-page-size">
+    <label :for="`${fieldId}-1`" class="share-page-size">
       <span>{{ tr('pageSize') }}</span>
-      <select :value="pageSize" :disabled="loading" @change="emit('update:pageSize', Number(($event.target as HTMLSelectElement).value))">
+      <select :id="`${fieldId}-1`" :value="pageSize" :disabled="loading" @change="emit('update:pageSize', Number(($event.target as HTMLSelectElement).value))">
         <option v-for="size in pageSizes" :key="size" :value="size">{{ tr('pageSizeCount', { count: size }) }}</option>
       </select>
     </label>

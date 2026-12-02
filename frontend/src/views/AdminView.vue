@@ -14,6 +14,8 @@ import BaseInput from '../components/BaseInput.vue'
 import PasswordField from '../components/PasswordField.vue'
 import RoleSelect from '../components/RoleSelect.vue'
 import BaseCombobox from '../components/BaseCombobox.vue'
+import ConfirmDialog from '../components/ConfirmDialog.vue'
+import { localizeError } from '../api/errorMessage'
 import AuditFilterBar, { type AuditFilters } from '../components/AuditFilterBar.vue'
 import AuditLogList from '../components/AuditLogList.vue'
 import Pagination from '../components/Pagination.vue'
@@ -25,7 +27,7 @@ const a11yId = useId()
 const auth = useAuthStore()
 const workspace = useWorkspaceStore()
 const route = useRoute(), router = useRouter()
-const { tr, locale } = useI18n()
+const { tr, trMaybe, locale } = useI18n()
 const api = new ApiClient(() => auth.token, auth.logout)
 const roles = ref<AccessRole[]>([])
 const users = ref<User[]>([])
@@ -66,10 +68,22 @@ const defaultCaptchaFlow = (): CaptchaFlowConfig => ({ enabled: false, trigger: 
 const settings = ref({ initialized: true, siteName: 'SubFlow', defaultTimezone: 'UTC', defaultCurrency: 'TWD', attachmentDefaultMaxSize:20*1048576,attachmentDefaultMaxCount:10,attachmentLimitMaxSize:20*1048576,attachmentLimitMaxCount:10, allowRegistration: true, allowPasswordRegistration: true, allowPasswordReset: false, passwordResetAvailable: false, allowOidcRegistration: true, captchaEnabled:false, captchaProvider: '', captchaProviders:{} as Record<string,CaptchaProviderSettings>, captchaSiteKey: '', captchaChallengeUrl: '', captchaVerifyUrl: '', captchaSecret: '', captchaConfigured: false, captchaFlows: { register: defaultCaptchaFlow(), passwordReset: defaultCaptchaFlow(), otpRequest: defaultCaptchaFlow(), login: defaultCaptchaFlow() } })
 function updateAttachmentMiB(field:'attachmentDefaultMaxSize'|'attachmentLimitMaxSize',event:Event){settings.value[field]=Math.round(Number((event.target as HTMLInputElement).value)*1048576)}
 const captchaFlowKeys = ['register', 'passwordReset', 'otpRequest', 'login'] as const
-const captchaFlowLabel = (key: typeof captchaFlowKeys[number]) => tr(`captchaFlow${key.charAt(0).toUpperCase()}${key.slice(1)}`)
+const captchaFlowLabel = (key: typeof captchaFlowKeys[number]) => trMaybe(`captchaFlow${key.charAt(0).toUpperCase()}${key.slice(1)}`)
 const captchaTriggerOptions = computed(() => [{ value: 'load', label: tr('captchaTriggerLoad') }, { value: 'submit', label: tr('captchaTriggerSubmit') }])
 const captchaModeOptions = computed(() => [{ value: 'interactive', label: tr('captchaModeInteractive') }, { value: 'invisible', label: tr('captchaModeInvisible') }])
 const editRole = ref<AccessRole | null>(null)
+const savingSettings = ref(false)
+const savingRole = ref(false)
+type PendingConfirm = { title: string; description?: string; danger?: boolean; run: () => Promise<void> }
+const pendingConfirm = ref<PendingConfirm | null>(null)
+const confirmError = ref('')
+function askConfirm(value: PendingConfirm) { confirmError.value = ''; pendingConfirm.value = value }
+async function runConfirm() {
+  const value = pendingConfirm.value
+  if (!value) return
+  confirmError.value = ''
+  try { await value.run(); pendingConfirm.value = null } catch (reason) { confirmError.value = localizeError(reason, tr) }
+}
 const allPermissions = ['system.roles.manage', 'system.users.assign', 'system.audit.read', 'system.settings.manage']
 const section = computed(() => String(route.params.section || 'overview'))
 const adminNav = ref<HTMLElement>()
@@ -159,8 +173,10 @@ async function uploadTLSCertificate() {
     tlsCertificateError.value = tr('tlsCertificateSaveFailed')
   } finally { tlsCertificateBusy.value = false }
 }
-async function resetTLSCertificate() {
-  if (!window.confirm(tr('tlsCertificateResetConfirm'))) return
+function resetTLSCertificate() {
+  askConfirm({ title: tr('tlsCertificateResetConfirm'), run: async () => { pendingConfirm.value = null; await performTLSReset() } })
+}
+async function performTLSReset() {
   tlsCertificateBusy.value = true
   tlsCertificateError.value = ''
   tlsCertificateNotice.value = ''
@@ -242,12 +258,18 @@ function updateCaptchaDraft() {
 }
 function clearCaptchaProvider() {
   if(!settings.value.captchaProvider)return
-  if(!confirm(tr('captchaClearConfirm')))return
+  askConfirm({ title: tr('captchaClearConfirm'), danger: true, run: async () => applyCaptchaClear() })
+}
+function applyCaptchaClear() {
+  if(!settings.value.captchaProvider)return
   settings.value.captchaProviders[settings.value.captchaProvider]={configured:false,clear:true}
   settings.value.captchaSecret=''; settings.value.captchaConfigured=false
   settings.value.captchaEnabled=false
 }
 async function saveSettings() {
+  if (savingSettings.value) return
+  savingSettings.value = true
+  error.value = ''
   try {
     updateCaptchaDraft()
     settings.value = (await api.patch<typeof settings.value>('/system/settings', settings.value)).data
@@ -255,24 +277,27 @@ async function saveSettings() {
     await auth.refreshAccess()
     saved.value = true
     setTimeout(() => { saved.value = false }, 1800)
-  } catch { error.value = tr('requestFailed') }
+  } catch (reason) { error.value = localizeError(reason, tr) }
+  finally { savingSettings.value = false }
 }
 function startRole(role?: AccessRole) {
   editRole.value = role ? { ...role, permissions: [...role.permissions] } : { id: '', scope: 'system', name: '', category: '', key: '', permissions: [], protected: false, createdAt: '', updatedAt: '' }
 }
 async function saveRole() {
-  if (!editRole.value) return
+  if (!editRole.value || savingRole.value) return
+  savingRole.value = true
+  error.value = ''
   try {
     const value = editRole.value
     if (value.id) await api.patch(`/system/roles/${value.id}`, value)
     else await api.post('/system/roles', { name: value.name, category: value.category, permissions: value.permissions })
     editRole.value = null
     await loadRoles()
-  } catch { error.value = tr('requestFailed') }
+  } catch (reason) { error.value = localizeError(reason, tr) }
+  finally { savingRole.value = false }
 }
-async function deleteRole(role: AccessRole) {
-  if (!confirm(tr('deleteGroupConfirm', { name: role.name }))) return
-  try { await api.delete(`/system/roles/${role.id}`); await loadRoles() } catch { error.value = tr('requestFailed') }
+function deleteRole(role: AccessRole) {
+  askConfirm({ title: tr('deleteRoleConfirm', { name: role.name }), danger: true, run: async () => { await api.delete(`/system/roles/${role.id}`); await loadRoles() } })
 }
 async function assign(user: User, roleId: string) {
   try {
@@ -287,6 +312,7 @@ function resetAuditFilters() { void router.replace({ query:{} }) }
 function setAuditPage(page:number) { void router.replace({ query:auditQuery(page) }) }
 function setAuditPageSize(value:number) { void router.replace({ query:auditQuery(1, value) }) }
 watch(() => route.fullPath, () => { Object.assign(auditFilters, readAuditFilters()); void load(); void nextTick(revealCurrentSection) }, { immediate:true })
+const fieldId = useId()
 </script>
 
 <template>
@@ -326,16 +352,16 @@ watch(() => route.fullPath, () => { Object.assign(auditFilters, readAuditFilters
       <BaseInput v-model="settings.siteName" :label="tr('applicationName')" :help="tr('applicationNameHelp')" required :maxlength="255" />
       <div class="semantic-field"><span>{{ tr('timezone') }}</span><TimezoneSelect v-model="settings.defaultTimezone"  :id="a11yId + '-field-1'" :label="tr('timezone')"/></div>
       <div class="semantic-field"><span>{{ tr('currency') }}</span><CurrencySelect v-model="settings.defaultCurrency" :currencies="workspace.currencies"  :id="a11yId + '-field-2'" :label="tr('currency')"/></div>
-      <fieldset class="settings-section"><legend>{{tr('attachments')}}</legend><p class="field-help">{{tr('attachmentSystemLimitsHelp')}}</p><div class="form-row"><label>{{tr('attachmentDefaultSizeMiB')}}<input type="number" min="1" step="1" :value="Math.round(settings.attachmentDefaultMaxSize/1048576)" @input="updateAttachmentMiB('attachmentDefaultMaxSize',$event)"></label><label>{{tr('attachmentDefaultCount')}}<input v-model.number="settings.attachmentDefaultMaxCount" type="number" min="1" step="1"></label></div><div class="form-row"><label>{{tr('attachmentMaximumSizeMiB')}}<input type="number" min="1" step="1" :value="Math.round(settings.attachmentLimitMaxSize/1048576)" @input="updateAttachmentMiB('attachmentLimitMaxSize',$event)"></label><label>{{tr('attachmentMaximumCount')}}<input v-model.number="settings.attachmentLimitMaxCount" type="number" min="1" step="1"></label></div></fieldset>
+      <fieldset class="settings-section"><legend>{{tr('attachments')}}</legend><p class="field-help">{{tr('attachmentSystemLimitsHelp')}}</p><div class="form-row"><label :for="`${fieldId}-1`">{{tr('attachmentDefaultSizeMiB')}}<input :id="`${fieldId}-1`" type="number" min="1" step="1" :value="Math.round(settings.attachmentDefaultMaxSize/1048576)" @input="updateAttachmentMiB('attachmentDefaultMaxSize',$event)"></label><label :for="`${fieldId}-2`">{{tr('attachmentDefaultCount')}}<input :id="`${fieldId}-2`" v-model.number="settings.attachmentDefaultMaxCount" type="number" min="1" step="1"></label></div><div class="form-row"><label :for="`${fieldId}-3`">{{tr('attachmentMaximumSizeMiB')}}<input :id="`${fieldId}-3`" type="number" min="1" step="1" :value="Math.round(settings.attachmentLimitMaxSize/1048576)" @input="updateAttachmentMiB('attachmentLimitMaxSize',$event)"></label><label :for="`${fieldId}-4`">{{tr('attachmentMaximumCount')}}<input :id="`${fieldId}-4`" v-model.number="settings.attachmentLimitMaxCount" type="number" min="1" step="1"></label></div></fieldset>
       <fieldset class="settings-section"><legend>{{ tr('loginSecurity') }}</legend>
-        <label class="check"><input v-model="settings.allowPasswordRegistration" type="checkbox"><span>{{ tr('allowPasswordRegistration') }}</span></label>
-        <label class="check"><input v-model="settings.allowPasswordReset" type="checkbox"><span>{{ tr('allowCredentialReset') }}</span></label>
+        <label :for="`${fieldId}-5`" class="check"><input :id="`${fieldId}-5`" v-model="settings.allowPasswordRegistration" type="checkbox"><span>{{ tr('allowPasswordRegistration') }}</span></label>
+        <label :for="`${fieldId}-6`" class="check"><input :id="`${fieldId}-6`" v-model="settings.allowPasswordReset" type="checkbox"><span>{{ tr('allowCredentialReset') }}</span></label>
         <p class="field-help">{{ tr('allowPasswordResetHelp') }}</p>
         <p class="field-help" role="status">{{ settings.passwordResetAvailable ? tr('resetAvailable') : tr('passwordResetNeedsConfiguration') }} <a :href="pbAdminUrl" target="_blank" rel="noopener">{{ tr('openPocketBase') }}</a></p>
-        <label class="check"><input v-model="settings.allowOidcRegistration" type="checkbox"><span>{{ tr('allowOidcRegistration') }}</span></label>
+        <label :for="`${fieldId}-7`" class="check"><input :id="`${fieldId}-7`" v-model="settings.allowOidcRegistration" type="checkbox"><span>{{ tr('allowOidcRegistration') }}</span></label>
       </fieldset>
       <fieldset class="settings-section"><legend>{{ tr('captcha') }}</legend>
-        <label class="check"><input v-model="settings.captchaEnabled" type="checkbox"><span>{{ tr('captchaEnabled') }}</span></label>
+        <label :for="`${fieldId}-8`" class="check"><input :id="`${fieldId}-8`" v-model="settings.captchaEnabled" type="checkbox"><span>{{ tr('captchaEnabled') }}</span></label>
         <BaseCombobox :model-value="settings.captchaProvider" :label="tr('captchaProvider')" :options="captchaProviderKeys.map(value=>({value,label:value==='recaptcha'?'Google reCAPTCHA':value==='turnstile'?'Cloudflare Turnstile':value==='hcaptcha'?'hCaptcha':value==='altcha_community'?'ALTCHA Community':'ALTCHA Sentinel'}))" @update:model-value="selectCaptchaProvider" />
         <BaseInput v-if="settings.captchaProvider&&settings.captchaProvider!=='altcha_community'&&settings.captchaProvider!=='altcha_sentinel'" v-model="settings.captchaSiteKey" :label="tr('captchaSiteKey')" />
         <BaseInput v-if="settings.captchaProvider==='altcha_sentinel'" v-model="settings.captchaChallengeUrl" :label="tr('captchaChallengeUrl')" :help="tr('captchaChallengeUrlHelp')" />
@@ -350,7 +376,7 @@ watch(() => route.fullPath, () => { Object.assign(auditFilters, readAuditFilters
         <div class="captcha-flow-table">
           <div class="captcha-flow-head"><span></span><span>{{ tr('captchaTrigger') }}</span><span>{{ tr('captchaMode') }}</span></div>
           <div v-for="flowKey in captchaFlowKeys" :key="flowKey" class="captcha-flow-row" :class="{ disabled: !settings.captchaFlows[flowKey].enabled }">
-            <label class="check"><input v-model="settings.captchaFlows[flowKey].enabled" type="checkbox"><span>{{ captchaFlowLabel(flowKey) }}</span></label>
+            <label :for="`${fieldId}-9-${flowKey}`" class="check"><input :id="`${fieldId}-9-${flowKey}`" v-model="settings.captchaFlows[flowKey].enabled" type="checkbox"><span>{{ captchaFlowLabel(flowKey) }}</span></label>
             <BaseCombobox v-if="settings.captchaFlows[flowKey].enabled" v-model="settings.captchaFlows[flowKey].trigger" :label="tr('captchaTrigger')" :options="captchaTriggerOptions" :allow-create="false" hide-label />
             <span v-else class="captcha-flow-placeholder">—</span>
             <BaseCombobox v-if="settings.captchaFlows[flowKey].enabled" v-model="settings.captchaFlows[flowKey].mode" :label="tr('captchaMode')" :options="captchaModeOptions" :allow-create="false" hide-label />
@@ -358,7 +384,7 @@ watch(() => route.fullPath, () => { Object.assign(auditFilters, readAuditFilters
           </div>
         </div>
       </fieldset>
-      <div class="form-actions"><button class="primary" type="submit">{{ tr('saveChanges') }}</button><span v-if="saved" class="success">{{ tr('saved') }}</span></div>
+      <div class="form-actions"><button class="primary" type="submit" :disabled="savingSettings">{{ savingSettings ? tr('processing') : tr('saveChanges') }}</button><span v-if="saved" class="success">{{ tr('saved') }}</span></div>
     </form>
     <form class="card form-card admin-form" @submit.prevent="uploadTLSCertificate">
       <h2>{{ tr('tlsCertificate') }}</h2>
@@ -443,12 +469,12 @@ watch(() => route.fullPath, () => { Object.assign(auditFilters, readAuditFilters
         </section>
         <fieldset class="permission-options form-section">
           <legend>{{ tr('permissions') }}</legend>
-          <label v-for="permission in allPermissions" :key="permission" class="check permission-option">
-            <input v-model="editRole.permissions" type="checkbox" :value="permission">
+          <label :for="`${fieldId}-10-${permission}`" v-for="permission in allPermissions" :key="permission" class="check permission-option">
+            <input :id="`${fieldId}-10-${permission}`" v-model="editRole.permissions" type="checkbox" :value="permission">
             <span><strong>{{ permissionInfo(permission).title }}</strong><small>{{ permissionInfo(permission).description }}</small></span>
           </label>
         </fieldset>
-        <div class="form-actions"><button class="primary" type="submit">{{ tr('save') }}</button><button type="button" class="ghost" @click="editRole = null">{{ tr('cancel') }}</button></div>
+        <div class="form-actions"><button class="primary" type="submit" :disabled="savingRole">{{ savingRole ? tr('processing') : tr('save') }}</button><button type="button" class="ghost" @click="editRole = null">{{ tr('cancel') }}</button></div>
       </form>
     </section>
 
@@ -457,5 +483,6 @@ watch(() => route.fullPath, () => { Object.assign(auditFilters, readAuditFilters
       <AuditLogList :logs="logs" :meta="logsMeta" :page-size="auditPageSize" :loading="auditLoading" :error="auditError" @retry="loadLogs" @page="setAuditPage" @update:page-size="setAuditPageSize" />
     </section>
     <section v-else class="card resource-error" role="alert"><p>{{ tr('forbiddenError') }}</p></section>
+    <ConfirmDialog :open="!!pendingConfirm" :title="pendingConfirm?.title || ''" :danger="pendingConfirm?.danger" :error="confirmError" @cancel="pendingConfirm = null" @confirm="runConfirm" />
   </section>
 </template>

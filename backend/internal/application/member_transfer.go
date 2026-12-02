@@ -62,8 +62,15 @@ func (s *Service) repointUserReferences(ctx context.Context, groupID, fromUserID
 // CreateOwnershipTransfer for that instead), matching RemoveMember's own
 // owner guard.
 func (s *Service) CreateMemberTransfer(ctx context.Context, userID, groupID, fromUserID, toUserID string) (*domain.MemberTransfer, error) {
+	transfer, err := s.createMemberTransfer(ctx, userID, groupID, fromUserID, toUserID)
+	if err != nil {
+		return nil, s.auditedFailureDetails(ctx, userID, groupID, "member_transfer.created", "group", groupID, map[string]any{"from_user_id": fromUserID, "to_user_id": toUserID}, err)
+	}
+	return transfer, nil
+}
+
+func (s *Service) createMemberTransfer(ctx context.Context, userID, groupID, fromUserID, toUserID string) (*domain.MemberTransfer, error) {
 	if err := s.groupPermission(ctx, userID, groupID, "group.members.manage"); err != nil {
-		s.audit(ctx, userID, groupID, "member_transfer.created", "group", groupID, "failure", encodeAuditSummary(map[string]any{"from_user_id": fromUserID, "to_user_id": toUserID}, nil))
 		return nil, err
 	}
 	if fromUserID == "" || toUserID == "" || fromUserID == toUserID {
@@ -107,9 +114,6 @@ func (s *Service) CreateMemberTransfer(ctx context.Context, userID, groupID, fro
 		return s.audit(tx, userID, groupID, "member_transfer.created", "member_transfer", transfer.ID, "success", encodeAuditSummary(map[string]any{"from_user_id": fromUserID, "to_user_id": toUserID}, nil))
 	})
 	if err != nil {
-		if auditErr := s.audit(ctx, userID, groupID, "member_transfer.created", "member_transfer", transfer.ID, "failure"); auditErr != nil {
-			return nil, domain.ErrAuditUnavailable
-		}
 		return nil, err
 	}
 	s.publishNotification(ctx, notification, "created")
@@ -129,8 +133,7 @@ func (s *Service) RespondMemberTransfer(ctx context.Context, userID, id string, 
 		return nil, domain.ErrConflict
 	}
 	if transfer.ToUserID != userID {
-		s.audit(ctx, userID, transfer.GroupID, "member_transfer.responded", "member_transfer", id, "failure")
-		return nil, domain.ErrForbidden
+		return nil, s.auditedFailure(ctx, userID, transfer.GroupID, "member_transfer.responded", "member_transfer", id, "not_target", domain.ErrForbidden)
 	}
 	if !accept {
 		transfer.Status = domain.MemberTransferDeclined
@@ -199,8 +202,7 @@ func (s *Service) CancelMemberTransfer(ctx context.Context, userID, id string) e
 		return domain.ErrConflict
 	}
 	if err = s.groupPermission(ctx, userID, transfer.GroupID, "group.members.manage"); err != nil {
-		s.audit(ctx, userID, transfer.GroupID, "member_transfer.cancelled", "member_transfer", id, "failure")
-		return err
+		return s.auditedFailure(ctx, userID, transfer.GroupID, "member_transfer.cancelled", "member_transfer", id, failureReason(err), err)
 	}
 	transfer.Status = domain.MemberTransferCancelled
 	err = s.Stores.Transactions.Within(ctx, func(tx context.Context) error {

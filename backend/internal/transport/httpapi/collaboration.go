@@ -1,6 +1,7 @@
 package httpapi
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"net/http"
@@ -58,9 +59,9 @@ func (a *CollaborationAPI) create(e *core.RequestEvent) error {
 		TargetPlaceholderID string `json:"targetPlaceholderId"`
 	}
 	if err := e.BindBody(&body); err != nil {
-		return fail(e, domain.ErrInvalid)
+		return rejectBody(e, a.Service.Base, "invitation.created", "invitation", "")
 	}
-	v, err := a.Service.CreateInvitationBinding(e.Request.Context(), authID(e), groupID(e), body.Email, body.TargetPlaceholderID)
+	v, err := a.Service.CreateInvitationBinding(invitationContext(e), authID(e), groupID(e), body.Email, body.TargetPlaceholderID)
 	if err != nil {
 		return fail(e, err)
 	}
@@ -71,7 +72,7 @@ func (a *CollaborationAPI) createTempMember(e *core.RequestEvent) error {
 		Name string `json:"name"`
 	}
 	if err := e.BindBody(&body); err != nil {
-		return fail(e, domain.ErrInvalid)
+		return rejectBody(e, a.Service.Base, "temp_member.created", "membership", "")
 	}
 	v, err := a.Service.Base.CreateTempMember(e.Request.Context(), authID(e), groupID(e), body.Name)
 	if err != nil {
@@ -80,11 +81,17 @@ func (a *CollaborationAPI) createTempMember(e *core.RequestEvent) error {
 	return ok(e, http.StatusCreated, v, nil)
 }
 func (a *CollaborationAPI) resend(e *core.RequestEvent) error {
-	v, err := a.Service.ResendInvitation(e.Request.Context(), authID(e), e.Request.PathValue("id"))
+	v, err := a.Service.ResendInvitation(invitationContext(e), authID(e), e.Request.PathValue("id"))
 	if err != nil {
 		return fail(e, err)
 	}
 	return ok(e, http.StatusOK, v, nil)
+}
+
+// invitationContext carries the inviter's language so an invitee without a
+// stored preference gets the email in the language the invite was sent from.
+func invitationContext(e *core.RequestEvent) context.Context {
+	return domain.WithRequestLocale(e.Request.Context(), e.Request.Header.Get("Accept-Language"))
 }
 func (a *CollaborationAPI) revoke(e *core.RequestEvent) error {
 	if err := a.Service.RevokeInvitation(e.Request.Context(), authID(e), e.Request.PathValue("id")); err != nil {
@@ -97,7 +104,7 @@ func (a *CollaborationAPI) accept(e *core.RequestEvent) error {
 		Token string `json:"token"`
 	}
 	if err := e.BindBody(&body); err != nil || body.Token == "" {
-		return fail(e, domain.ErrInvalid)
+		return rejectBody(e, a.Service.Base, "invitation.accepted", "invitation", "")
 	}
 	v, err := a.Service.AcceptInvitation(e.Request.Context(), authID(e), body.Token)
 	if err != nil {
@@ -165,7 +172,7 @@ func (a *CollaborationAPI) notificationPreferences(e *core.RequestEvent) error {
 func (a *CollaborationAPI) updateNotificationPreferences(e *core.RequestEvent) error {
 	var value domain.NotificationPreferences
 	if err := e.BindBody(&value); err != nil {
-		return fail(e, domain.ErrInvalid)
+		return rejectBody(e, a.Service.Base, "notification.preferences.updated", "notification_preferences", authID(e))
 	}
 	value.UserID = authID(e)
 	value.SecurityToast, value.SecurityEmail = true, true
@@ -179,7 +186,7 @@ func (a *CollaborationAPI) notificationsViewed(e *core.RequestEvent) error {
 		IDs []string `json:"ids"`
 	}
 	if err := e.BindBody(&body); err != nil || len(body.IDs) > 100 {
-		return fail(e, domain.ErrInvalid)
+		return rejectBody(e, a.Service.Base, "notification.viewed", "notification", "")
 	}
 	if err := a.Service.MarkNotificationsViewed(e.Request.Context(), authID(e), body.IDs); err != nil {
 		return fail(e, err)

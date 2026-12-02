@@ -25,10 +25,15 @@ The sitewide suite checks the 30 route targets listed in `sitewide-ui.spec.ts` a
 
 ## Validation status
 
-- Full E2E configuration: 140 tests across five projects. The local run completed with 17 passed and 123 failed, primarily because the isolated Vite-to-Go requests reset or returned 502; a focused settlement flow also failed at setup after three retries for the same reason. These are not counted as passed product checks.
-- Frontend unit tests: 158 passed across 39 files.
+- Full E2E configuration (2026-12-02, Windows 11, Playwright 1.64.1): 205 tests, 41 per project across five projects. Two `test.skip` cases (`oauth-provider-presentation`, `profile-layout`) run on Chromium only, so four of the 205 are skipped by design.
+  - Chromium, Firefox and Chromium touch: 41/41 passed each in one full run.
+  - WebKit touch: 39 passed and 2 skipped. A separate WebKit run passed 37; the two tests it failed (mobile navigation bounds and the route-matrix time budget) passed after the spec fixes below.
+  - WebKit desktop: 38 passed and 2 skipped in the separate WebKit run. "All application routes" is intermittent: with the WebKit time budget it failed once and passed once. The failing run measured a 320px horizontal overflow on `/personal`: while the topbar shows its sync indicator, `.topbar-actions` extends to 591px. The failure screenshot, taken after sync settled, shows no overflow, so the overflow is transient and timing-dependent. This is an open product layout defect, not a test fault.
+  - The local Vite HTTPS dev server stopped accepting connections once during a full five-project run, after Chromium, Firefox, Chromium touch and WebKit had finished. The Go backend still answered in 34ms. The WebKit projects were rerun against a fresh server. CI runs each project in its own job, so it does not share one dev server across projects.
+- E2E specs updated for the recent UI changes, with no assertion removed: confirmation dialogs are native labelled `dialog` elements selected by their exact title; combobox rows are `option` elements inside a labelled listbox; a wrong share password keeps the unlock form, and the spec checks the inline alert text and `aria-invalid`; the mobile navigation is checked against the layout-viewport bottom because WebKit mobile emulation keeps the device height after a resize; the route matrix gets 300s on WebKit, where a trace showed every step about 3.5x slower and none stalled.
+- Frontend unit tests: 272 passed across 64 files.
 - Frontend production build passed after the attachment access-state change. Go vet passed.
-- Full Go tests: 413 passed and 21 failed. Failures were local SMTP connection errors, unavailable external exchange quote services, and the local attachment-storage service returning 503. Focused home, settlement lifecycle, settlement suggestion and new settlement-attachment guard tests passed.
+- Full Go tests (earlier run, not repeated on 2026-12-02): 413 passed and 21 failed. Failures were local SMTP connection errors, unavailable external exchange quote services, and the local attachment-storage service returning 503. Focused home, settlement lifecycle, settlement suggestion and new settlement-attachment guard tests passed.
 - Screenshots are retained under Playwright `test-results` locally and uploaded by the Verify workflow as a 14-day artifact.
 
 Rows explicitly marked as not covered are follow-up work; a route rendering check is not counted as functional verification. This implementation has not completed the full plan's route/role/operation matrix, all-browser mutation flows, or reviewed visual baselines; the passing counts above must not be read as full acceptance.

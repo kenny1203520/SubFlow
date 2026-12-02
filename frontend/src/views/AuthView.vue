@@ -12,6 +12,7 @@ import PasswordField from '../components/PasswordField.vue'
 import CaptchaChallenge from '../components/CaptchaChallenge.vue'
 import OAuthProviderList from '../components/OAuthProviderList.vue'
 import type { OAuthProviderInfo } from '../stores/auth'
+import { authErrorKey, type AuthAction } from '../authError'
 
 type AuthMode = 'login' | 'register' | 'reset-request' | 'reset-confirm' | 'email-change-confirm' | 'otp-request' | 'otp-verify' | 'mfa-verify'
 type CaptchaFlow = 'register' | 'passwordReset' | 'otpRequest' | 'login'
@@ -73,18 +74,8 @@ function resetCaptcha() {
   captchaRef.value?.reset()
 }
 
-function authError(reason: unknown) {
-  const value = reason as { message?: string; response?: { message?: string; data?: { message?: string; mfaId?: string } }; data?: { message?: string; mfaId?: string } }
-  const raw = [value?.message, value?.response?.message, value?.data?.message, value?.response?.data?.message].filter(Boolean).join(' ').toLowerCase()
-  if (raw.includes('oidc_verified_email_required') || raw.includes('cannot be blank')) return tr('oidcVerifiedEmailRequired')
-  if (raw.includes('captcha')) return tr('captchaVerificationFailed')
-  if (raw.includes('invalid or expired otp') || raw.includes('invalid otp')) return tr('otpInvalidOrExpired')
-  if (raw.includes('mfa')) return tr('mfaExpired')
-  if (raw.includes('token') || raw.includes('expired')) return tr('accountLinkExpired')
-  if (raw.includes('invalid') || raw.includes('authenticate') || raw.includes('password')) return tr('invalidCredentials')
-  if (raw.includes('registration') || raw.includes('forbidden')) return tr('registrationDisabled')
-  if (raw.includes('smtp') || raw.includes('mail') || raw.includes('email')) return tr('otpRequestFailed')
-  return tr('authenticationUnavailable')
+function authError(reason: unknown, action: AuthAction) {
+  return tr(authErrorKey(reason, action))
 }
 
 function responseMfaId(reason: unknown) {
@@ -115,7 +106,7 @@ async function requestStandaloneOtp() {
     captchaToken.value = ''
     mode.value = 'otp-verify'
   } catch (reason) {
-    error.value = authError(reason)
+    error.value = authError(reason, 'otp-request')
   } finally {
     resetCaptcha()
     busy.value = false
@@ -147,7 +138,11 @@ async function passwordLogin() {
   } catch (reason) {
     const id = responseMfaId(reason)
     if (!id) throw reason
-    await startMfaFlow(id)
+    try {
+      await startMfaFlow(id)
+    } catch (mfaReason) {
+      error.value = authError(mfaReason, 'mfa-request')
+    }
   }
 }
 
@@ -158,7 +153,7 @@ async function verifyCode() {
     await auth.loginOTP(otpId.value, code.value, mode.value === 'mfa-verify' ? mfaId.value : '')
     await finish()
   } catch (reason) {
-    error.value = mode.value === 'otp-verify' && responseMfaId(reason) ? tr('otpMfaMustUseFirstFactor') : authError(reason)
+    error.value = mode.value === 'otp-verify' && responseMfaId(reason) ? tr('otpMfaMustUseFirstFactor') : authError(reason, mode.value === 'mfa-verify' ? 'mfa-verify' : 'otp-verify')
   } finally {
     busy.value = false
   }
@@ -173,7 +168,7 @@ async function requestPasswordReset() {
     await auth.requestPasswordReset(email.value.trim(), token)
     notice.value = tr('resetPasswordSent')
   } catch (reason) {
-    error.value = authError(reason)
+    error.value = authError(reason, 'reset-request')
   } finally {
     resetCaptcha()
     busy.value = false
@@ -188,7 +183,7 @@ async function completePasswordReset() {
     resetToken.value = ''
     await router.replace({ name: 'auth', query: { notice: 'password-reset' } })
   } catch (reason) {
-    error.value = authError(reason)
+    error.value = authError(reason, 'reset-confirm')
   } finally {
     busy.value = false
   }
@@ -202,7 +197,7 @@ async function completeEmailChange() {
     resetToken.value = ''
     await router.replace({ name: 'auth', query: { notice: 'email-changed' } })
   } catch (reason) {
-    error.value = authError(reason)
+    error.value = authError(reason, 'email-change-confirm')
   } finally {
     busy.value = false
   }
@@ -227,7 +222,7 @@ async function submit() {
     else if (mode.value === 'reset-confirm') await completePasswordReset()
     else if (mode.value === 'email-change-confirm') await completeEmailChange()
   } catch (reason) {
-    error.value = authError(reason)
+    error.value = authError(reason, mode.value === 'register' ? 'register' : 'login')
   } finally {
     resetCaptcha()
     busy.value = false
@@ -241,7 +236,7 @@ async function resend() {
     if (mode.value === 'mfa-verify') await requestMfaOtp()
     else await requestStandaloneOtp()
   } catch (reason) {
-    error.value = authError(reason)
+    error.value = authError(reason, 'mfa-request')
   } finally {
     resetCaptcha()
     busy.value = false
@@ -260,9 +255,9 @@ async function oauth(provider: string) {
       try {
         await startMfaFlow(id)
       } catch (mfaReason) {
-        error.value = authError(mfaReason)
+        error.value = authError(mfaReason, 'mfa-request')
       }
-    } else error.value = authError(reason)
+    } else error.value = authError(reason, 'oauth')
   } finally {
     resetCaptcha()
     busy.value = false

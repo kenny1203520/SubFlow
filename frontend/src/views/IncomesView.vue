@@ -112,6 +112,7 @@ function itemGroup(item: Income) { return workspace.groups.find(group => group.i
 function viewerDate(value: string) { return formatDate(value, { dateStyle: 'medium', timeZone: viewerTimezone() }) }
 function originalTime(item: Income) { const group = itemGroup(item); return group ? tr('originalTimezone', { date: formatDate(item.receivedOn, { dateStyle: 'medium', timeZone: group.timezone }), timezone: timezoneLabel(group.timezone, item.receivedOn) }) : '' }
 onMounted(() => { if (personal.value) void workspace.refreshPersonal() })
+const fieldId = useId()
 </script>
 
 <template>
@@ -186,7 +187,7 @@ onMounted(() => { if (personal.value) void workspace.refreshPersonal() })
                 </div>
                 <section class="ledger-form-section">
                     <div class="ledger-section-heading"><strong>{{ tr('item') }}</strong></div>
-                    <div class="ledger-form-grid"><label class="ledger-wide">{{ tr('item') }}<input v-model="form.title"
+                    <div class="ledger-form-grid"><label :for="`${fieldId}-1`" class="ledger-wide">{{ tr('item') }}<input :id="`${fieldId}-1`" v-model="form.title"
                                 required :placeholder="tr('itemPlaceholder')"></label><div class="semantic-field ledger-wide"><span>{{
                             tr('category') }}</span><CategorySelect v-model="form.categoryId" :categories="workspace.categories"
                                 @create="addCategory"  :id="a11yId + '-field-1'" :label="tr('category')"/>
@@ -194,22 +195,22 @@ onMounted(() => { if (personal.value) void workspace.refreshPersonal() })
                 </section>
                 <section class="ledger-form-section">
                     <div class="ledger-section-heading"><strong>{{ tr('amount') }} · {{ tr('currency') }}</strong></div>
-                    <div class="ledger-form-grid"><label>{{ tr('amount') }}<input v-model="form.amount" type="number"
+                    <div class="ledger-form-grid"><label :for="`${fieldId}-2`">{{ tr('amount') }}<input :id="`${fieldId}-2`" v-model="form.amount" type="number"
                                 min="0" :step="amountStep(form.currency)" required></label><div class="semantic-field"><span>{{ tr('currency') }}</span><CurrencySelect v-model="form.currency" :currencies="workspace.currencies"  :id="a11yId + '-field-2'" :label="tr('currency')"/>
                         </div><div class="semantic-field" v-if="!personal"><span>{{ tr('receivedBy') }}</span><PayerSelect v-model="form.earnedBy" :members="selectableMembers"
                                 :self-id="auth.record?.id"  :id="a11yId + '-field-3'" :label="tr('receivedBy')"/>
-                        </div><label>{{ tr('date') }}<input v-model="form.receivedOn" type="date" required
+                        </div><label :for="`${fieldId}-3`">{{ tr('date') }}<input :id="`${fieldId}-3`" v-model="form.receivedOn" type="date" required
                                 @change="receivedOnTouched = true"></label></div>
                 </section>
                 <section class="ledger-form-section">
                     <div class="ledger-section-heading"><strong>{{ tr('exchangeRate') }}</strong></div>
-                    <div class="ledger-form-grid"><label>{{ tr('exchangeRate') }}<select v-model="form.rateMode"
+                    <div class="ledger-form-grid"><label :for="`${fieldId}-4`">{{ tr('exchangeRate') }}<select :id="`${fieldId}-4`" v-model="form.rateMode"
                                 :disabled="currency === reportingCurrency">
                                 <option value="automatic">{{ tr('automaticRate') }}</option>
                                 <option value="manual">{{ tr('manualRate') }}</option>
-                            </select></label><label
+                            </select></label><label :for="`${fieldId}-5`"
                             v-if="form.rateMode === 'manual' && currency !== reportingCurrency">{{ tr('manualRate')
-                            }}<input v-model="form.exchangeRate" inputmode="decimal" required></label>
+                            }}<input :id="`${fieldId}-5`" v-model="form.exchangeRate" inputmode="decimal" required></label>
                         <div v-else class="ledger-rate-placeholder"></div>
                         <ConversionPreview class="ledger-wide" :from="currency" :to="reportingCurrency"
                             :amount="form.amount" :date="form.receivedOn.slice(0, 10)" :mode="form.rateMode"
@@ -218,14 +219,14 @@ onMounted(() => { if (personal.value) void workspace.refreshPersonal() })
                 </section>
                 <section v-if="!personal || editing?.groupId" class="ledger-form-section">
                     <div class="ledger-section-heading"><strong>{{ tr('splitMode') }}</strong></div>
-                    <label>{{ tr('splitMode') }}<select v-model="form.splitMode">
+                    <label :for="`${fieldId}-6`">{{ tr('splitMode') }}<select :id="`${fieldId}-6`" v-model="form.splitMode">
                             <option value="equal">{{ tr('splitEqual') }}</option>
                             <option value="amount">{{ tr('splitAmount') }}</option>
                             <option value="percentage">{{ tr('splitPercentage') }}</option>
                         </select></label>
                     <fieldset class="split-editor">
-                        <legend>{{ tr('participants') }}</legend><label v-for="member in selectableMembers"
-                            :key="member.userId" class="split-member"><input v-model="form.participants[member.userId]"
+                        <legend>{{ tr('participants') }}</legend><label :for="`${fieldId}-7-${member.userId}`" v-for="member in selectableMembers"
+                            :key="member.userId" class="split-member"><input :id="`${fieldId}-7-${member.userId}`" v-model="form.participants[member.userId]"
                                 type="checkbox"><span>{{ member.user?.name || member.user?.email }}</span><input
                                 v-if="form.participants[member.userId] && form.splitMode !== 'equal'"
                                 v-model="form.values[member.userId]" type="number" min="0"
@@ -237,7 +238,7 @@ onMounted(() => { if (personal.value) void workspace.refreshPersonal() })
                         </p>
                     </fieldset>
                 </section>
-                <section v-if="!editingId" class="ledger-form-section"><AttachmentDraftField v-model="pendingFiles" :disabled="!workspace.online" :disabled-message="tr('offlineActionDisabled')"/></section><section class="ledger-form-section"><label>{{ tr('notes') }}<textarea v-model="form.notes"
+                <section v-if="!editingId" class="ledger-form-section"><AttachmentDraftField v-model="pendingFiles" :disabled="!workspace.online" :disabled-message="tr('offlineActionDisabled')"/></section><section class="ledger-form-section"><label :for="`${fieldId}-8`">{{ tr('notes') }}<textarea :id="`${fieldId}-8`" v-model="form.notes"
                             rows="3"></textarea></label></section><section v-if="editingId" class="ledger-form-section"><AttachmentPanel target-type="income" :target-id="editingId" :online="workspace.online" :initial-files="pendingFiles" @initial-files-handled="pendingFiles=[]"/></section>
                 <div class="form-actions ledger-form-actions"><button type="button" class="ghost"
                         @click="cancelIncome">{{ tr('cancel') }}</button><button class="primary"
@@ -249,9 +250,9 @@ onMounted(() => { if (personal.value) void workspace.refreshPersonal() })
         <AppDrawer :open="exportDialogOpen" :title="tr('exportLedger')" @close="exportDialogOpen=false">
             <form class="form-card ledger-form" @submit.prevent="exportLedger">
                 <p class="field-help">{{tr('exportSourcesHelp')}}</p>
-                <label class="toggle-line"><input v-model="exportPersonalIncluded" type="checkbox"><span class="toggle-control"></span><span><strong>{{tr('shareLedgerPersonal')}}</strong></span></label>
-                <label class="toggle-line"><input v-model="exportForecastIncluded" type="checkbox"><span class="toggle-control"></span><span><strong>{{tr('exportForecastIncome')}}</strong></span></label>
-                <div class="export-group-list"><button type="button" class="ghost" @click="exportGroupIds=workspace.groups.map(group=>group.id)">{{tr('exportAllGroups')}}</button><label v-for="group in workspace.groups" :key="group.id" class="toggle-line"><input v-model="exportGroupIds" type="checkbox" :value="group.id"><span class="toggle-control"></span><span><strong>{{group.name}}</strong></span></label></div>
+                <label :for="`${fieldId}-9`" class="toggle-line"><input :id="`${fieldId}-9`" v-model="exportPersonalIncluded" type="checkbox"><span class="toggle-control"></span><span><strong>{{tr('shareLedgerPersonal')}}</strong></span></label>
+                <label :for="`${fieldId}-10`" class="toggle-line"><input :id="`${fieldId}-10`" v-model="exportForecastIncluded" type="checkbox"><span class="toggle-control"></span><span><strong>{{tr('exportForecastIncome')}}</strong></span></label>
+                <div class="export-group-list"><button type="button" class="ghost" @click="exportGroupIds=workspace.groups.map(group=>group.id)">{{tr('exportAllGroups')}}</button><label :for="`${fieldId}-11-${group.id}`" v-for="group in workspace.groups" :key="group.id" class="toggle-line"><input :id="`${fieldId}-11-${group.id}`" v-model="exportGroupIds" type="checkbox" :value="group.id"><span class="toggle-control"></span><span><strong>{{group.name}}</strong></span></label></div>
                 <div class="form-actions ledger-form-actions"><button type="button" class="ghost" @click="exportDialogOpen=false">{{tr('cancel')}}</button><button class="primary" :disabled="exporting||!workspace.online||(!exportPersonalIncluded&&!exportGroupIds.length)" type="submit">{{tr('exportLedger')}}</button></div>
             </form>
         </AppDrawer>

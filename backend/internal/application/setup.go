@@ -42,13 +42,11 @@ func (s *Service) ValidateSetupToken(ctx context.Context, token string) (domain.
 
 func (s *Service) InitializeSetup(ctx context.Context, input domain.SetupInput) (*domain.User, error) {
 	if !validSetup(input) {
-		s.audit(ctx, "", "", "setup.initialize", "system", "", "failure", encodeAuditSummary(map[string]any{"reason": "invalid_input"}, nil))
-		return nil, domain.ErrInvalid
+		return nil, s.auditedFailure(ctx, "", "", "setup.initialize", "system", "", "invalid_input", domain.ErrInvalid)
 	}
 	_, validToken, settingsErr := s.ValidateSetupToken(ctx, input.Token)
 	if settingsErr != nil || !validToken {
-		s.audit(ctx, "", "", "setup.initialize", "system", "", "failure", encodeAuditSummary(map[string]any{"reason": "invalid_token"}, nil))
-		return nil, domain.ErrSetupToken
+		return nil, s.auditedFailure(ctx, "", "", "setup.initialize", "system", "", "invalid_token", domain.ErrSetupToken)
 	}
 	var created *domain.User
 	err := s.Stores.Transactions.Within(ctx, func(tx context.Context) error {
@@ -95,17 +93,30 @@ func (s *Service) InitializeSetup(ctx context.Context, input domain.SetupInput) 
 			allowPassword, allowOIDC = true, true
 		}
 		settings = domain.SystemSettings{Initialized: true, SiteName: input.SiteName, DefaultTimezone: input.DefaultTimezone, DefaultCurrency: input.DefaultCurrency, AllowRegistration: allowPassword, AllowPasswordRegistration: allowPassword, AllowOIDCRegistration: allowOIDC, AttachmentDefaultMaxSize: 20 * 1024 * 1024, AttachmentDefaultMaxCount: 10, AttachmentLimitMaxSize: 20 * 1024 * 1024, AttachmentLimitMaxCount: 10}
-		return s.Stores.Settings.Save(tx, settings)
+		if err = s.Stores.Settings.Save(tx, settings); err != nil {
+			return err
+		}
+		return s.audit(tx, created.ID, "", "setup.initialize", "system", "", "success", encodeAuditSummary(map[string]any{"site_name": input.SiteName, "admin_email": created.Email}, nil))
 	})
 	if err != nil {
-		s.audit(ctx, "", "", "setup.initialize", "system", "", "failure", encodeAuditSummary(map[string]any{"reason": err.Error()}, nil))
-		return nil, err
+		return nil, s.auditedFailure(ctx, "", "", "setup.initialize", "system", "", failureReason(err), err)
 	}
-	s.audit(ctx, created.ID, "", "setup.initialize", "system", "", "success", encodeAuditSummary(map[string]any{"site_name": input.SiteName, "admin_email": created.Email}, nil))
 	return created, nil
 }
 
+func (s *Service) RecordRegistrationFailure(ctx context.Context, reason string, cause error) error {
+	return s.auditedFailure(ctx, "", "", "user.registered", "user", "", reason, cause)
+}
+
 func (s *Service) Register(ctx context.Context, input domain.SetupInput) (*domain.User, error) {
+	created, err := s.register(ctx, input)
+	if err != nil {
+		return nil, s.RecordRegistrationFailure(ctx, failureReason(err), err)
+	}
+	return created, nil
+}
+
+func (s *Service) register(ctx context.Context, input domain.SetupInput) (*domain.User, error) {
 	settings, err := s.Stores.Settings.Get(ctx)
 	if err != nil {
 		return nil, err
@@ -120,21 +131,29 @@ func (s *Service) Register(ctx context.Context, input domain.SetupInput) (*domai
 	if input.AdminName == "" || input.Email == "" || len(input.Password) < 8 {
 		return nil, domain.ErrInvalid
 	}
-	created, err := s.Stores.Users.Create(ctx, input)
-	if err != nil {
-		return nil, err
-	}
 	roles, err := s.Stores.Roles.List(ctx, "system", "")
 	if err != nil {
 		return nil, err
 	}
-	for _, role := range roles {
-		if role.Key == "user" {
-			_ = s.Stores.Users.SetSystemRole(ctx, created.ID, role.ID)
-			break
+	var created *domain.User
+	err = s.Stores.Transactions.Within(ctx, func(tx context.Context) error {
+		var createErr error
+		if created, createErr = s.Stores.Users.Create(tx, input); createErr != nil {
+			return createErr
 		}
+		for _, role := range roles {
+			if role.Key == "user" {
+				if roleErr := s.Stores.Users.SetSystemRole(tx, created.ID, role.ID); roleErr != nil {
+					return roleErr
+				}
+				break
+			}
+		}
+		return s.audit(tx, created.ID, "", "user.registered", "user", created.ID, "success", encodeAuditSummary(map[string]any{"email": created.Email}, nil))
+	})
+	if err != nil {
+		return nil, err
 	}
-	s.audit(ctx, created.ID, "", "user.registered", "user", created.ID, "success", encodeAuditSummary(map[string]any{"email": created.Email}, nil))
 	return created, nil
 }
 

@@ -13,7 +13,7 @@ function validToken() {
 }
 
 function userRecord() {
-  return { id: 'user-1', email: 'kenny@example.com', collectionId: 'users', collectionName: 'users' }
+  return { id: 'user-1', email: 'kenny@example.com', collectionId: 'users', collectionName: 'users', locale: 'zh-TW' }
 }
 
 beforeEach(() => {

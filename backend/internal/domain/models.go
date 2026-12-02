@@ -143,6 +143,8 @@ type User struct {
 	Timezone        string   `json:"timezone"`
 	DefaultCurrency Currency `json:"defaultCurrency"`
 	SystemRoleID    string   `json:"systemRoleId,omitempty"`
+	// Locale is the stored email-language preference; empty means none.
+	Locale string `json:"locale,omitempty"`
 	// Placeholder marks a login-incapable stand-in identity created for a
 	// group member who hasn't joined yet (see Service.CreateTempMember).
 	Placeholder bool `json:"placeholder,omitempty"`

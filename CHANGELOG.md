@@ -6,6 +6,27 @@
 
 ## [Unreleased]
 
+### Security
+
+- Locked `system_role`, `placeholder`, `linked_user_id` and password changes on the native users collection, restricted direct account creation to OAuth sign-up, limited account deletion to superusers, and audited native user writes and email verification.
+- Required sign-in for the TLS certificate routes so anonymous requests can no longer write audit rows.
+- Audited rejected PocketBase batch requests (`batch.rejected`) and each users sub-request a failed batch rolled back.
+- Audited every rejected group and system role update, delete and assignment, successful native users creation (`account.created.native`, batched too), and rejected native record writes on other collections (`record.{created,updated,deleted}.native`).
+
+### Added
+
+- Audited failure outcomes for group, member, subscription, expense, registration, setup, admin recovery, invitation and malformed-request paths, and added `invitation.resent`.
+- Audited validation, conflict and not-found failures when creating invitations, group roles, system roles and member or ownership transfers, when updating system roles, and when updating or deleting contacts.
+- Localized invitation and notification emails in zh-TW and English, chosen from the new `users.locale` profile field, and synced the interface language to it.
+- Added a localized 404 page.
+
+### Fixed
+
+- Defined the missing translation keys, type-checked translation keys and localized backend error codes instead of showing raw messages.
+- Fixed zero-decimal currency amounts on ledgers and share pages.
+- Associated every form label with its control, announced errors to assistive technology and used theme tokens for notices in dark mode.
+- Replaced native confirm and prompt dialogs, and guarded settlement, group, subscription, role and profile actions against repeat submits and failed saves.
+
 ## [0.2.0-beta.3] - 2026-11-15
 
 ### Changed

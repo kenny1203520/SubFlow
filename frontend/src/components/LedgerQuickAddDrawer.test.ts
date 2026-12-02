@@ -71,3 +71,21 @@ describe('ledger saves during background reads', () => {
     wrapper.unmount()
   })
 })
+
+describe('quick add record kinds', () => {
+  it('starts a member who may only write subscriptions on the subscription form', async () => {
+    const workspace = useWorkspaceStore()
+    vi.spyOn(workspace, 'loadCategories').mockResolvedValue([])
+    vi.spyOn(workspace, 'selectGroup').mockResolvedValue(undefined as never)
+    workspace.groupPermissions = ['ledger.subscriptions.write']
+    const wrapper = mount(LedgerQuickAddDrawer, {
+      props: { open: false, groupId: 'group-1', date: '2026-10-22' },
+      global: { stubs: { AppDrawer: { template: '<div><slot /></div>' }, CategorySelect: true, CurrencySelect: true, BaseCombobox: true, ConversionPreview: true, PayerSelect: true } },
+    })
+    await wrapper.setProps({ open: true })
+    await flushPromises()
+    const kinds = wrapper.findAll('button').filter(button => ['expense', 'income', 'subscriptions'].includes(button.text()))
+    expect(kinds.map(button => [button.text(), button.classes('active'), button.attributes('disabled') !== undefined])).toEqual([['expense', false, true], ['income', false, true], ['subscriptions', true, false]])
+    wrapper.unmount()
+  })
+})

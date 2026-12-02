@@ -14,7 +14,7 @@ import (
 type failingNotificationMailer struct{ calls int }
 
 func (m *failingNotificationMailer) Configured() bool { return true }
-func (m *failingNotificationMailer) SendNotification(context.Context, string, string, string) error {
+func (m *failingNotificationMailer) SendNotification(context.Context, string, string, string, string) error {
 	m.calls++
 	return errors.New("smtp password and host must never be persisted")
 }

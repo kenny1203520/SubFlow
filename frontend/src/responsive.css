@@ -263,3 +263,32 @@ dialog.modal-backdrop.confirm-dialog-backdrop::backdrop {
     font-size: max(16px, 1rem) !important;
   }
 }
+
+/* WCAG 2.5.5: on touch screens every control gets at least a --touch-target
+   hit area. !important because this is a floor that component styles which
+   size a control for a mouse must not undercut. */
+@media (pointer: coarse) {
+  button,
+  [role="button"],
+  a.primary,
+  a.ghost,
+  summary,
+  label:has(> input[type="checkbox"]),
+  label:has(> input[type="radio"]),
+  .check {
+    min-height: var(--touch-target) !important;
+  }
+  .icon-button,
+  .modal-close,
+  .password-toggle,
+  .share-page-button,
+  .reader-chip button,
+  button[aria-label] {
+    min-width: var(--touch-target) !important;
+  }
+  input[type="checkbox"],
+  input[type="radio"] {
+    min-width: 24px;
+    min-height: 24px;
+  }
+}

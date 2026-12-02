@@ -612,10 +612,10 @@ func (m exportMessages) occurrenceStatusLabel(status string) string {
 
 // exportMessagesFor mirrors frontend/src/locales/{zh-TW,en}.ts and
 // frontend/src/category.ts's systemKeys map so the export reads the same
-// language as the rest of the app. Anything other than "en" defaults to
-// zh-TW, matching the frontend's own locale fallback in i18n.ts.
+// language as the rest of the app. domain.ResolveLocale falls back to zh-TW,
+// matching the frontend's own locale fallback in i18n.ts.
 func exportMessagesFor(locale string) exportMessages {
-	if locale == "en" {
+	if domain.ResolveLocale(locale) == domain.LocaleEN {
 		return exportMessages{
 			headers:            []string{"Type", "Date", "Name", "Amount", "Currency", "Category", "Payer / Receiver", "Status", "Split detail", "Notes"},
 			typeExpense:        "Expense",

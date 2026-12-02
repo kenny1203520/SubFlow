@@ -50,7 +50,7 @@ test('financial drawers and profile selectors accept pointer and keyboard input 
       if (title === 'Add subscription') {
         await drawer.getByLabel('Cycle', { exact: true }).click()
         const cycle = page.locator('.combobox-menu')
-        await cycle.getByRole('button', { name: 'Monthly', exact: true }).click()
+        await cycle.getByRole('listbox', { name: 'Cycle', exact: true }).getByRole('option', { name: 'Monthly', exact: true }).click()
         await expect(cycle).toBeHidden()
       }
       const fields = drawer.locator('input:not([type="hidden"]):not([type="file"]):not([type="checkbox"]):not([type="radio"]), textarea')

@@ -35,6 +35,6 @@ const describedBy = computed(() => [props.help ? helpId.value : '', props.error 
       <slot name="trailing" />
     </span>
     <small v-if="help" :id="helpId" class="base-input-help">{{ help }}</small>
-    <small v-if="error" :id="errorId" class="base-input-error">{{ error }}</small>
+    <small v-if="error" :id="errorId" class="base-input-error" role="alert">{{ error }}</small>
   </label>
 </template>

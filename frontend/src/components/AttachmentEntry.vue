@@ -4,7 +4,7 @@ import AppDrawer from './AppDrawer.vue'
 import AttachmentPanel from './AttachmentPanel.vue'
 import { useI18n } from '../i18n'
 
-const props = defineProps<{ targetType:string; targetId:string; online:boolean; disabled?:boolean; billingAt?:string }>()
+defineProps<{ targetType:string; targetId:string; online:boolean; disabled?:boolean; billingAt?:string }>()
 const open = ref(false)
 const { tr } = useI18n()
 </script>

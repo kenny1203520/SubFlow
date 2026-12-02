@@ -25,7 +25,7 @@ The same runtime settings work with Docker directly. The image argument selects 
 docker run -d --name subflow --restart unless-stopped \
   --env-file .env -p 8080:8080 \
   -v subflow_pb_data:/app/pb_data \
-  ghcr.io/kenny1203520/subflow:0.2.0-beta.1
+  ghcr.io/kenny1203520/subflow:0.2.0-beta.3
 ```
 
 To build from source, run `docker build -t subflow:local .` explicitly, then set `SUBFLOW_IMAGE=subflow:local` in `.env` before starting Compose with `--no-build`. The production Compose file does not contain a build section.

@@ -1,4 +1,5 @@
 import { createRouter, createWebHistory, type RouteRecordRaw } from 'vue-router'
+import { scrollBehavior } from './scrollBehavior'
 import { pb } from './pocketbase'
 import AuthView from './views/AuthView.vue'
 import DashboardView from './views/DashboardView.vue'
@@ -22,6 +23,7 @@ import GroupLedgerView from './views/GroupLedgerView.vue'
 import NotificationCenterView from './views/NotificationCenterView.vue'
 import HomeView from './views/HomeView.vue'
 import MoreView from './views/MoreView.vue'
+import NotFoundView from './views/NotFoundView.vue'
 
 export const routes: RouteRecordRaw[] = [
   { path: '/setup', name: 'setup', component: SetupView, meta: { public: true } },
@@ -64,21 +66,26 @@ export const routes: RouteRecordRaw[] = [
   { path: '/about', name: 'about', component: AboutView },
   { path: '/admin', name: 'admin', component: AdminView },
   { path: '/admin/:section(settings|users|roles|audit|notification-emails)', name: 'admin-section', component: AdminView },
-  { path: '/:pathMatch(.*)*', redirect: { name: 'home' } },
+  { path: '/:pathMatch(.*)*', name: 'not-found', component: NotFoundView },
 ]
 
-export const router = createRouter({ history: createWebHistory(), routes })
+export const router = createRouter({ history: createWebHistory(), routes, scrollBehavior })
 router.beforeEach(async to => {
   if (to.name === 'setup') return true
   if (!to.meta.public && !pb.authStore.isValid) return { name: 'auth', query: { redirect: to.fullPath } }
   if (to.name === 'auth' && pb.authStore.isValid) return to.query.redirect ? String(to.query.redirect) : { name: 'home' }
   if (String(to.path).startsWith('/admin')) {
+    // Only a definite answer denies access. A network or server hiccup lets the
+    // page load so AdminView can show its own error and retry, instead of
+    // silently bouncing an administrator to /home.
     try {
       const response = await fetch('/api/subflow/v1/system/access', { headers: { Authorization: `Bearer ${pb.authStore.token}` } })
+      if (response.status === 401 || response.status === 403) return { name: 'home', query: { denied: 'admin' } }
+      if (!response.ok) return true
       const body = await response.json()
       const permissions: string[] = body?.data?.permissions || []
       if (!permissions.some(value => value.startsWith('system.'))) return { name: 'home', query: { denied: 'admin' } }
-    } catch { return { name: 'home' } }
+    } catch { return true }
   }
   return true
 })

@@ -1,15 +1,15 @@
 <script setup lang="ts">
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, onMounted, ref, watch, useId } from 'vue'
 import { useNotificationsStore, type NotificationFilter } from '../stores/notifications'
 import { useWorkspaceStore } from '../stores/workspace'
-import { useI18n } from '../i18n'
+import { useI18n, type TranslationKey } from '../i18n'
 import NotificationItem from '../components/notifications/NotificationItem.vue'
 
 const notifications = useNotificationsStore()
 const workspace = useWorkspaceStore()
-const { tr, formatDate } = useI18n()
+const { tr, trMaybe, formatDate } = useI18n()
 const preferencesOpen = ref(false)
-const filters: { value:NotificationFilter; label:string }[] = [
+const filters: { value:NotificationFilter; label:TranslationKey }[] = [
   { value:'all', label:'notificationAll' }, { value:'unread', label:'notificationUnread' },
   { value:'pending', label:'notificationPending' }, { value:'resolved', label:'notificationResolved' },
 ]
@@ -27,13 +27,13 @@ function title(type:string, outcome?:string) {
   if (outcome === 'revoked') return tr('notificationRevoked')
   if (outcome === 'expired') return tr('notificationExpired')
   if (type === 'group_invitation') return tr('pendingInvitations')
-  return tr(type)
+  return trMaybe(type)
 }
 function statusLabel(status:string) {
   return status === 'pending' ? tr('notificationPending') : status === 'invalid' ? tr('notificationExpired') : tr('notificationResolved')
 }
 function categoryLabel(category:string) {
-  return tr(`notification${category[0].toUpperCase()}${category.slice(1)}`)
+  return trMaybe(`notification${category[0].toUpperCase()}${category.slice(1)}`)
 }
 function sourcePath(type:string, groupId?:string) {
   if (type === 'subscription_post_failed' || type === 'recurring_income_post_failed') return groupId ? `/groups/${groupId}/${type==='subscription_post_failed'?'subscriptions':'incomes'}` : `/personal/${type==='subscription_post_failed'?'subscriptions':'incomes'}`
@@ -53,6 +53,7 @@ watch([notifications.filter, notifications.category], () => { void reload(1) })
 onMounted(async () => {
   await Promise.all([workspace.loadInvitationInbox().catch(()=>{}), notifications.loadPreferences(), reload(1)])
 })
+const fieldId = useId()
 </script>
 
 <template>
@@ -64,7 +65,7 @@ onMounted(async () => {
 
     <div class="notification-filters" role="group" :aria-label="tr('notificationStatus')">
       <button v-for="item in filters" :key="item.value" type="button" class="filter-chip" :aria-pressed="notifications.filter===item.value" @click="notifications.filter=item.value">{{ tr(item.label) }}</button>
-      <label class="category-filter"><span>{{ tr('notificationCategory') }}</span><select v-model="notifications.category"><option value="">{{ tr('notificationAll') }}</option><option value="task">{{ tr('notificationTask') }}</option><option value="exception">{{ tr('notificationException') }}</option><option value="security">{{ tr('notificationSecurity') }}</option></select></label>
+      <label :for="`${fieldId}-1`" class="category-filter"><span>{{ tr('notificationCategory') }}</span><select :id="`${fieldId}-1`" v-model="notifications.category"><option value="">{{ tr('notificationAll') }}</option><option value="task">{{ tr('notificationTask') }}</option><option value="exception">{{ tr('notificationException') }}</option><option value="security">{{ tr('notificationSecurity') }}</option></select></label>
     </div>
 
     <section class="card preference-panel" aria-labelledby="notification-preferences-title">
@@ -76,9 +77,9 @@ onMounted(async () => {
           <table class="preference-table">
             <thead><tr><th scope="col">{{ tr('notificationCategory') }}</th><th scope="col">{{ tr('notificationToast') }}</th><th scope="col">{{ tr('notificationEmail') }}</th></tr></thead>
             <tbody>
-              <tr><th scope="row">{{ tr('notificationTask') }}</th><td><label><span class="preference-cell-label" aria-hidden="true">{{ tr('notificationToastShort') }}</span><input v-model="notifications.preferences.tasksToast" type="checkbox" :aria-label="`${tr('notificationTask')} — ${tr('notificationToast')}`"></label></td><td><label><span class="preference-cell-label" aria-hidden="true">{{ tr('notificationEmailShort') }}</span><input v-model="notifications.preferences.tasksEmail" type="checkbox" :aria-label="`${tr('notificationTask')} — ${tr('notificationEmail')}`"></label></td></tr>
-              <tr><th scope="row">{{ tr('notificationException') }}</th><td><label><span class="preference-cell-label" aria-hidden="true">{{ tr('notificationToastShort') }}</span><input v-model="notifications.preferences.exceptionsToast" type="checkbox" :aria-label="`${tr('notificationException')} — ${tr('notificationToast')}`"></label></td><td><label><span class="preference-cell-label" aria-hidden="true">{{ tr('notificationEmailShort') }}</span><input v-model="notifications.preferences.exceptionsEmail" type="checkbox" :aria-label="`${tr('notificationException')} — ${tr('notificationEmail')}`"></label></td></tr>
-              <tr><th scope="row">{{ tr('notificationSecurity') }}</th><td><label><span class="preference-cell-label" aria-hidden="true">{{ tr('notificationToastShort') }}</span><input checked disabled type="checkbox" :aria-label="`${tr('notificationSecurity')} — ${tr('notificationToast')}`" aria-describedby="notification-security-note"></label></td><td><label><span class="preference-cell-label" aria-hidden="true">{{ tr('notificationEmailShort') }}</span><input checked disabled type="checkbox" :aria-label="`${tr('notificationSecurity')} — ${tr('notificationEmail')}`" aria-describedby="notification-security-note"></label></td></tr>
+              <tr><th scope="row">{{ tr('notificationTask') }}</th><td><label :for="`${fieldId}-2`"><span class="preference-cell-label" aria-hidden="true">{{ tr('notificationToastShort') }}</span><input :id="`${fieldId}-2`" v-model="notifications.preferences.tasksToast" type="checkbox" :aria-label="`${tr('notificationTask')} — ${tr('notificationToast')}`"></label></td><td><label :for="`${fieldId}-3`"><span class="preference-cell-label" aria-hidden="true">{{ tr('notificationEmailShort') }}</span><input :id="`${fieldId}-3`" v-model="notifications.preferences.tasksEmail" type="checkbox" :aria-label="`${tr('notificationTask')} — ${tr('notificationEmail')}`"></label></td></tr>
+              <tr><th scope="row">{{ tr('notificationException') }}</th><td><label :for="`${fieldId}-4`"><span class="preference-cell-label" aria-hidden="true">{{ tr('notificationToastShort') }}</span><input :id="`${fieldId}-4`" v-model="notifications.preferences.exceptionsToast" type="checkbox" :aria-label="`${tr('notificationException')} — ${tr('notificationToast')}`"></label></td><td><label :for="`${fieldId}-5`"><span class="preference-cell-label" aria-hidden="true">{{ tr('notificationEmailShort') }}</span><input :id="`${fieldId}-5`" v-model="notifications.preferences.exceptionsEmail" type="checkbox" :aria-label="`${tr('notificationException')} — ${tr('notificationEmail')}`"></label></td></tr>
+              <tr><th scope="row">{{ tr('notificationSecurity') }}</th><td><label :for="`${fieldId}-6`"><span class="preference-cell-label" aria-hidden="true">{{ tr('notificationToastShort') }}</span><input :id="`${fieldId}-6`" checked disabled type="checkbox" :aria-label="`${tr('notificationSecurity')} — ${tr('notificationToast')}`" aria-describedby="notification-security-note"></label></td><td><label :for="`${fieldId}-7`"><span class="preference-cell-label" aria-hidden="true">{{ tr('notificationEmailShort') }}</span><input :id="`${fieldId}-7`" checked disabled type="checkbox" :aria-label="`${tr('notificationSecurity')} — ${tr('notificationEmail')}`" aria-describedby="notification-security-note"></label></td></tr>
             </tbody>
           </table>
         </div>
@@ -87,7 +88,7 @@ onMounted(async () => {
       </div>
     </section>
 
-    <div v-if="notifications.error" class="notice danger notification-error" role="alert"><span>{{ tr('notificationLoadFailed') }} <code>{{ notifications.error }}</code></span><span v-if="notifications.requestId">{{ tr('requestId') }}: <code>{{ notifications.requestId }}</code> <button type="button" @click="copyRequestId">{{ tr('copyErrorReference') }}</button></span><button type="button" @click="reload(notifications.meta.page)">{{ tr('retry') }}</button></div>
+    <div v-if="notifications.error" class="notice danger notification-error" role="alert"><span>{{ tr('notificationLoadFailed') }} {{ notifications.error }}</span><span v-if="notifications.requestId">{{ tr('requestId') }}: <code>{{ notifications.requestId }}</code> <button type="button" @click="copyRequestId">{{ tr('copyErrorReference') }}</button></span><button type="button" @click="reload(notifications.meta.page)">{{ tr('retry') }}</button></div>
     <div v-else-if="notifications.busy && !notifications.items.length" class="card" role="status" aria-live="polite">{{ tr('loading') }}</div>
     <div v-else-if="!notifications.items.length" class="card empty-state"><span class="empty-state-mark" aria-hidden="true">✓</span><h2>{{ tr('notificationEmpty') }}</h2><button class="button ghost" type="button" @click="preferencesOpen=true">{{ tr('notificationPreferences') }}</button></div>
 
@@ -149,7 +150,7 @@ onMounted(async () => {
 .notification-list li { min-inline-size: 0; }
 .notification-center :deep(.source-link) { color: var(--brand); text-decoration: underline; }
 .notification-center :deep(.button) { min-block-size: 40px; padding: .5rem .8rem; border: 1px solid var(--line-strong); border-radius: .55rem; background: var(--surface); color: var(--ink); cursor: pointer; }
-.notification-center :deep(.button.primary) { border-color: var(--brand); background: var(--brand); color: #fff; }
+.notification-center :deep(.button.primary) { border-color: var(--brand); background: var(--brand); color: var(--on-brand); }
 .notification-center :deep(.button:disabled) { cursor: not-allowed; opacity: .55; }
 .empty-state { display: grid; justify-items: center; gap: .7rem; padding: 2rem 1rem; text-align: center; }
 .empty-state h2 { margin: 0; font-size: 1.05rem; }
