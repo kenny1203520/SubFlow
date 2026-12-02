@@ -56,6 +56,7 @@ type usersRecordAuditSummary struct {
 }
 
 func registerUsersRecordAudit(app core.App, encryptionKey string) {
+	registerNativeRecordAudit(app, encryptionKey)
 	app.OnRecordCreateRequest("users").BindFunc(func(event *core.RecordRequestEvent) error {
 		return auditUsersRecordWrite(event, encryptionKey, auditActionNativeCreate)
 	})
@@ -90,7 +91,7 @@ func auditUsersRecordWrite(event *core.RecordRequestEvent, encryptionKey, action
 	event.Set(usersAuditHandledKey, true)
 	original := event.App
 	defer func() { event.App = original }()
-	ctx := usersAuditContext(event.RequestEvent)
+	ctx := auditRequestContext(event.RequestEvent)
 	summary := usersAuditSummary(event.RequestEvent, event.Collection, "")
 	_, _, actorID := pocketBaseAuditActor(event.RequestEvent)
 	targetID := event.Record.Id
@@ -132,7 +133,7 @@ func auditUsersRecordRejection(event *core.RequestEvent, encryptionKey, action, 
 		collection, _ := event.App.FindCachedCollectionByNameOrId("users")
 		summary := usersAuditSummary(event, collection, pocketBaseFailureClass(requestErr, code))
 		_, _, actorID := pocketBaseAuditActor(event)
-		return writeUsersAudit(usersAuditContext(event), event.App, encryptionKey, actorID, action, targetID, "failure", summary)
+		return writeUsersAudit(auditRequestContext(event), event.App, encryptionKey, actorID, action, targetID, "failure", summary)
 	})
 }
 
@@ -142,7 +143,7 @@ func auditBatchRejection(event *core.RequestEvent, encryptionKey string) error {
 	return auditRejectedRequest(event, "Batch audit could not be written.", func(requestErr error, code int) error {
 		summary := usersAuditSummary(event, nil, pocketBaseFailureClass(requestErr, code))
 		_, _, actorID := pocketBaseAuditActor(event)
-		ctx := usersAuditContext(event)
+		ctx := auditRequestContext(event)
 		if err := writeAudit(ctx, event.App, encryptionKey, actorID, auditActionBatchRejected, "batch", "", "failure", summary); err != nil {
 			return err
 		}
@@ -283,10 +284,6 @@ func usersAuditSummary(event *core.RequestEvent, collection *core.Collection, fa
 	return summary
 }
 
-func usersAuditContext(event *core.RequestEvent) context.Context {
-	return application.WithAuditRequestMeta(event.Request.Context(), application.AuditRequestMeta{IP: event.RealIP(), UserAgent: event.Request.UserAgent()})
-}
-
 func writeUsersAudit(ctx context.Context, app core.App, encryptionKey, actorID, action, targetID, outcome string, summary usersRecordAuditSummary) error {
 	return writeAudit(ctx, app, encryptionKey, actorID, action, "user", targetID, outcome, summary)
 }
@@ -301,4 +298,10 @@ func writeAudit(ctx context.Context, app core.App, encryptionKey, actorID, actio
 		return err
 	}
 	return application.New(stores, encryptionKey).RecordAudit(ctx, actorID, "", action, resource, targetID, outcome, string(encoded))
+}
+
+// auditRequestContext attaches the caller's IP and user agent, and whether
+// the request was unauthenticated, for every audit row this request writes.
+func auditRequestContext(event *core.RequestEvent) context.Context {
+	return application.WithAuditRequestMeta(event.Request.Context(), application.AuditRequestMeta{IP: event.RealIP(), UserAgent: event.Request.UserAgent(), Anonymous: event.Auth == nil})
 }

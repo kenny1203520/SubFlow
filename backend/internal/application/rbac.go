@@ -9,6 +9,7 @@ import (
 	"strings"
 	"time"
 
+	"subflow/internal/auditflood"
 	"subflow/internal/domain"
 	"subflow/internal/ports"
 )
@@ -117,6 +118,10 @@ func permitsAll(actor, requested []string) bool {
 	return true
 }
 
+// AuditActionAnonymousSuppressed marks the row past which one client IP's
+// anonymous audit rows are dropped for the rest of the limiter window.
+const AuditActionAnonymousSuppressed = "audit.anonymous.suppressed"
+
 func (s *Service) audit(ctx context.Context, actor, groupID, action, resource, resourceID, outcome string, summary ...string) error {
 	return s.auditWithEventID(ctx, "", actor, groupID, action, resource, resourceID, outcome, summary...)
 }
@@ -131,6 +136,18 @@ func (s *Service) auditWithEventID(ctx context.Context, eventID, actor, groupID,
 	}
 	meta := auditRequestMetaFrom(ctx)
 	ip, userAgent := meta.IP, meta.UserAgent
+	if actor == "" && meta.Anonymous && s.Stores.AnonymousAudits != nil {
+		// Past the per-IP limit, one marker row stands in for the window and
+		// the rest are dropped: the flood stays on record, its exact size does not.
+		switch s.Stores.AnonymousAudits.Admit(ip, time.Now()) {
+		case auditflood.Drop:
+			return nil
+		case auditflood.Mark:
+			groupID, resource, resourceID, outcome = "", "audit", "", "failure"
+			summaryText = encodeAuditSummary(map[string]any{"suppressedAction": action, "limit": "per_ip_window"}, nil)
+			action = AuditActionAnonymousSuppressed
+		}
+	}
 	// A context that never passed through the HTTP layer's middleware (a
 	// background job like PostDueSubscriptions, running from
 	// context.Background()) has no caller to record; say so explicitly
