@@ -51,9 +51,13 @@ test('actionable home and primary navigation stay usable on mobile', async ({ pa
 
   await page.setViewportSize({ width: 390, height: 844 })
   await expectNoHorizontalOverflow(page)
+  // The navigation is pinned to the bottom of the layout viewport. WebKit's
+  // mobile emulation keeps that viewport at the device height after a resize,
+  // so compare against clientHeight rather than the requested 844px.
   const navBounds = await navigation.boundingBox()
   expect(navBounds).not.toBeNull()
-  expect(navBounds!.y + navBounds!.height).toBeGreaterThanOrEqual(800)
+  const layoutViewportBottom = await page.evaluate(() => document.documentElement.clientHeight)
+  expect(Math.abs(navBounds!.y + navBounds!.height - layoutViewportBottom)).toBeLessThanOrEqual(1)
   await navigation.getByRole('link', { name: 'More' }).click()
   await expect(page).toHaveURL(/\/more$/)
   await expect(page.getByRole('heading', { name: 'More', exact: true })).toBeVisible()
@@ -65,7 +69,9 @@ test('actionable home and primary navigation stay usable on mobile', async ({ pa
 })
 
 test('all application routes render on desktop and narrow screens', async ({ page }, testInfo) => {
-  test.setTimeout(120_000)
+  // 30 routes x 6 widths. WebKit runs the same steps about 3.5x slower than
+  // Chromium (measured from a trace: no single step stalls), so it gets more time.
+  test.setTimeout(testInfo.project.name.startsWith('webkit') ? 300_000 : 120_000)
   const prefix = randomUUID()
   const originalExpense = `E2E expense original ${prefix}`
   const updatedExpense = `E2E expense updated ${prefix}`
@@ -105,12 +111,12 @@ test('all application routes render on desktop and narrow screens', async ({ pag
   await expect(page.locator('.ledger-item').filter({ hasText: updatedExpense })).toBeVisible()
   expenseRow = page.locator('.ledger-item').filter({ hasText: updatedExpense })
   await expenseRow.getByRole('button', { name: 'Remove' }).click()
-  let confirmation = page.getByRole('alertdialog')
+  let confirmation = page.getByRole('dialog', { name: `Remove “${updatedExpense}”?`, exact: true })
   await confirmation.getByRole('button', { name: 'Cancel' }).click()
   await expect(confirmation).toBeHidden()
   await expect(expenseRow).toBeVisible()
   await expenseRow.getByRole('button', { name: 'Remove' }).click()
-  confirmation = page.getByRole('alertdialog')
+  await expect(confirmation).toBeVisible()
   await confirmation.getByRole('button', { name: 'Delete' }).click()
   await expect(expenseRow).toBeHidden()
 
@@ -125,7 +131,7 @@ test('all application routes render on desktop and narrow screens', async ({ pag
   const incomeRow = page.locator('.data-table-row').filter({ hasText: incomeName })
   await expect(incomeRow).toBeVisible()
   await incomeRow.getByRole('button', { name: 'Remove' }).click()
-  confirmation = page.getByRole('alertdialog')
+  confirmation = page.getByRole('dialog', { name: `Remove “${incomeName}”?`, exact: true })
   await confirmation.getByRole('button', { name: 'Delete' }).click()
   await expect(incomeRow).toBeHidden()
 
@@ -139,7 +145,7 @@ test('all application routes render on desktop and narrow screens', async ({ pag
   const subscriptionRow = page.locator('.data-table-row').filter({ hasText: subscriptionName })
   await expect(subscriptionRow).toBeVisible()
   await subscriptionRow.getByRole('button', { name: 'Delete' }).click()
-  confirmation = page.getByRole('alertdialog')
+  confirmation = page.getByRole('dialog', { name: `Delete “${subscriptionName}”?`, exact: true })
   await confirmation.getByRole('button', { name: 'Delete' }).click()
   await expect(subscriptionRow).toBeHidden()
 
