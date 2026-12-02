@@ -105,12 +105,12 @@ test('all application routes render on desktop and narrow screens', async ({ pag
   await expect(page.locator('.ledger-item').filter({ hasText: updatedExpense })).toBeVisible()
   expenseRow = page.locator('.ledger-item').filter({ hasText: updatedExpense })
   await expenseRow.getByRole('button', { name: 'Remove' }).click()
-  let confirmation = page.getByRole('alertdialog')
+  let confirmation = page.getByRole('dialog', { name: `Remove “${updatedExpense}”?`, exact: true })
   await confirmation.getByRole('button', { name: 'Cancel' }).click()
   await expect(confirmation).toBeHidden()
   await expect(expenseRow).toBeVisible()
   await expenseRow.getByRole('button', { name: 'Remove' }).click()
-  confirmation = page.getByRole('alertdialog')
+  await expect(confirmation).toBeVisible()
   await confirmation.getByRole('button', { name: 'Delete' }).click()
   await expect(expenseRow).toBeHidden()
 
@@ -125,7 +125,7 @@ test('all application routes render on desktop and narrow screens', async ({ pag
   const incomeRow = page.locator('.data-table-row').filter({ hasText: incomeName })
   await expect(incomeRow).toBeVisible()
   await incomeRow.getByRole('button', { name: 'Remove' }).click()
-  confirmation = page.getByRole('alertdialog')
+  confirmation = page.getByRole('dialog', { name: `Remove “${incomeName}”?`, exact: true })
   await confirmation.getByRole('button', { name: 'Delete' }).click()
   await expect(incomeRow).toBeHidden()
 
@@ -139,7 +139,7 @@ test('all application routes render on desktop and narrow screens', async ({ pag
   const subscriptionRow = page.locator('.data-table-row').filter({ hasText: subscriptionName })
   await expect(subscriptionRow).toBeVisible()
   await subscriptionRow.getByRole('button', { name: 'Delete' }).click()
-  confirmation = page.getByRole('alertdialog')
+  confirmation = page.getByRole('dialog', { name: `Delete “${subscriptionName}”?`, exact: true })
   await confirmation.getByRole('button', { name: 'Delete' }).click()
   await expect(subscriptionRow).toBeHidden()
 
