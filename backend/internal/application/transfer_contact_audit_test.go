@@ -85,3 +85,30 @@ func TestContactFailuresAreAuditedAndReportAuditUnavailable(t *testing.T) {
 		t.Fatalf("contact deletion was kept although its audit failed: %v", err)
 	}
 }
+
+func TestContactOwnershipAndLookupFailuresAreAudited(t *testing.T) {
+	f := newMemberTransferFixture(t)
+	ctx := context.Background()
+	created, err := f.service.CreateContact(ctx, f.ownerID, application.ContactInput{Name: "Friend", Email: "friend@example.com"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err = f.service.UpdateContact(ctx, f.outsiderID, created.ID, application.ContactInput{Name: "Stolen", Email: "friend@example.com"}); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("expected forbidden, got %v", err)
+	}
+	if row := requireAuditRow(t, f.stores, "contact.updated", "failure", `"reason":"forbidden"`); row.ResourceID != created.ID || row.ActorID != f.outsiderID {
+		t.Fatalf("unexpected contact update failure row %#v", row)
+	}
+	if err = f.service.DeleteContact(ctx, f.outsiderID, created.ID); !errors.Is(err, domain.ErrForbidden) {
+		t.Fatalf("expected forbidden, got %v", err)
+	}
+	requireAuditRow(t, f.stores, "contact.deleted", "failure", `"reason":"forbidden"`)
+	if err = f.service.DeleteContact(ctx, f.ownerID, "missing-contact"); !errors.Is(err, domain.ErrNotFound) {
+		t.Fatalf("expected not found, got %v", err)
+	}
+	requireAuditRow(t, f.stores, "contact.deleted", "failure", `"reason":"not_found"`)
+	f.service.Stores.Audits = unavailableIncomeAudit{f.stores.Audits}
+	_, err = f.service.UpdateContact(ctx, f.outsiderID, created.ID, application.ContactInput{Name: "Stolen", Email: "friend@example.com"})
+	requireAuditUnavailable(t, err)
+	requireAuditUnavailable(t, f.service.DeleteContact(ctx, f.outsiderID, created.ID))
+}
