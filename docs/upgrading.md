@@ -87,7 +87,7 @@ container named `subflow` already uses beta.3:
 sudo docker stop subflow
 # Take the offline snapshot here before retrying.
 sudo docker run --rm --env-file .env --volumes-from subflow \
-  ghcr.io/kenny1203520/subflow:0.2.0-beta.3 upgrade retry --dir=/app/pb_data
+  ghcr.io/kenny1203520/subflow:0.2.0-rc.1 upgrade retry --dir=/app/pb_data
 sudo docker start subflow
 ```
 
