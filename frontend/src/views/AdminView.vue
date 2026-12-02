@@ -242,6 +242,13 @@ async function load() {
   } catch { if (request === loadRequest) error.value = tr('requestFailed') }
   finally { if (request === loadRequest) loading.value = false }
 }
+const checkingAccess = ref(false)
+async function retryAccessCheck() {
+  if (checkingAccess.value) return
+  checkingAccess.value = true
+  try { await auth.refreshAccess() } finally { checkingAccess.value = false }
+  if (!auth.accessCheckFailed) await load()
+}
 const captchaProviderKeys = ['recaptcha','turnstile','hcaptcha','altcha_community','altcha_sentinel']
 function selectCaptchaProvider(provider:string) {
 	updateCaptchaDraft()
@@ -338,7 +345,11 @@ const fieldId = useId()
     <p v-if="error" class="notice danger">{{ error }}</p>
     <p v-if="loading && section !== 'notification-emails' && section !== 'audit'" class="notice" role="status">{{ tr('processing') }}</p>
 
-    <template v-if="section === 'overview'">
+    <section v-if="auth.accessCheckFailed" class="card resource-error admin-access-error" role="alert">
+      <p>{{ tr('adminAccessCheckFailed') }}</p>
+      <button class="ghost" type="button" :disabled="checkingAccess" @click="retryAccessCheck">{{ checkingAccess ? tr('processing') : tr('retry') }}</button>
+    </section>
+    <template v-else-if="section === 'overview'">
       <div class="admin-grid">
         <section class="card"><h2>{{ tr('settings') }}</h2><p>{{ tr('applicationName') }} · {{ settings.siteName }}</p><RouterLink v-if="can('system.settings.manage')" class="ghost" :to="{ name: 'admin-section', params: { section: 'settings' } }">{{ tr('edit') }}</RouterLink></section>
         <section class="card"><h2>{{ tr('userManagement') }}</h2><p>{{ tr('records', { count: users.length }) }}</p><RouterLink v-if="can('system.users.assign')" class="ghost" :to="{ name: 'admin-section', params: { section: 'users' } }">{{ tr('members') }}</RouterLink></section>
@@ -482,7 +493,7 @@ const fieldId = useId()
       <AuditFilterBar :model-value="auditFilters" @update:model-value="Object.assign(auditFilters, $event)" @apply="applyAuditFilters" @reset="resetAuditFilters" />
       <AuditLogList :logs="logs" :meta="logsMeta" :page-size="auditPageSize" :loading="auditLoading" :error="auditError" @retry="loadLogs" @page="setAuditPage" @update:page-size="setAuditPageSize" />
     </section>
-    <section v-else class="card resource-error" role="alert"><p>{{ tr('forbiddenError') }}</p></section>
+    <section v-else class="card resource-error admin-access-denied" role="alert"><p>{{ tr('adminAccessDenied') }}</p></section>
     <ConfirmDialog :open="!!pendingConfirm" :title="pendingConfirm?.title || ''" :danger="pendingConfirm?.danger" :error="confirmError" @cancel="pendingConfirm = null" @confirm="runConfirm" />
   </section>
 </template>

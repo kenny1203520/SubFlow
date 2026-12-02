@@ -125,7 +125,8 @@ shareAllRecords:"全部明細",shareBalances:"成員欠款",shareBalanceReceivab
   backToHome:'返回首頁',
   notFoundTitle:'找不到此頁面',
   notFoundDesc:'網址可能有誤，或頁面已移動。',
-  adminAccessCheckFailed:'目前無法確認管理權限，請重新整理後再試。',
+  adminAccessCheckFailed:'目前無法確認管理權限，請檢查連線後再試一次。',
+  adminAccessDenied:'你沒有系統管理權限。',
   roleNameRequired:'請輸入角色名稱。',
   rolesLoadFailed:'無法載入角色。',
 } as const

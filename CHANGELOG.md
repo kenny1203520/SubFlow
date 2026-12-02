@@ -12,6 +12,9 @@
 - Required sign-in for the TLS certificate routes so anonymous requests can no longer write audit rows.
 - Audited rejected PocketBase batch requests (`batch.rejected`) and each users sub-request a failed batch rolled back.
 - Audited every rejected group and system role update, delete and assignment, successful native users creation (`account.created.native`, batched too), and rejected native record writes on other collections (`record.{created,updated,deleted}.native`).
+- Audited successful native record writes on every collection other than users, `audit_logs` included, by collection, record id and field names only.
+- Capped anonymous audit rows at 30 per client IP per minute. The 31st row becomes one `audit.anonymous.suppressed` marker naming the flooded action, and the rest of that minute's anonymous rows are dropped. The flood stays on record but its exact size does not. Requests are never blocked, and signed-in callers and superusers are never limited.
+- Category and notification failure rows now carry a generic reason (`invalid_input`, `conflict`, `forbidden`, `not_found`, `audit_unavailable`, `operation_failed`).
 
 ### Added
 
@@ -22,6 +25,9 @@
 
 ### Fixed
 
+- Printed the first-run setup link after the server banner so later startup output no longer hides it, and issued a new one-time link on every start until setup completes, which invalidates the previous link.
+- Showed a retryable error on the admin page when the access check itself fails, separate from the no-permission message.
+- Made the WebKit layout e2e wait for the viewport resize to render before measuring, which removes the intermittent 320px topbar overflow reading.
 - Defined the missing translation keys, type-checked translation keys and localized backend error codes instead of showing raw messages.
 - Fixed zero-decimal currency amounts on ledgers and share pages.
 - Associated every form label with its control, announced errors to assistive technology and used theme tokens for notices in dark mode.

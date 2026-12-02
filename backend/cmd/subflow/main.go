@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"log"
 	"os"
 	"os/signal"
@@ -17,6 +18,7 @@ import (
 	_ "ganigeorgiev.com/pocketbase/pocketbase/migrations"
 
 	"subflow/internal/adapters"
+	pbadapter "subflow/internal/adapters/pocketbase"
 	"subflow/internal/application"
 	"subflow/internal/config"
 	"subflow/internal/domain"
@@ -34,6 +36,21 @@ func setupStartupNotice(link string) string {
 		return ""
 	}
 	return fmt.Sprintf("\n\033[1;97;42m  FIRST-RUN SETUP REQUIRED  \033[0m\n\033[1;32m╔══════════════════════════════════════════════════════════════╗\n║ Open this one-time setup link in your browser:               ║\n╚══════════════════════════════════════════════════════════════╝\033[0m\n\033[1;97m%s\033[0m\n", link)
+}
+
+// withSetupNoticeAfterBanner prints the one-time setup link after PocketBase's
+// own "Server started" banner, the last startup output, so later log lines
+// cannot push it out of view. With the banner disabled it prints immediately.
+func withSetupNoticeAfterBanner(e *core.ServeEvent, notice func() string, out io.Writer) {
+	previous := e.StartBannerFunc
+	if previous == nil {
+		_, _ = io.WriteString(out, notice())
+		return
+	}
+	e.StartBannerFunc = func(baseURL string) {
+		previous(baseURL)
+		_, _ = io.WriteString(out, notice())
+	}
 }
 
 func main() {
@@ -201,7 +218,7 @@ func main() {
 		// default (see captchaFlowsFrom's migration defaults), so existing
 		// installs see no behavior change until an admin opts in.
 		app.OnRecordAuthWithPasswordRequest("users").BindFunc(func(event *core.RecordAuthWithPasswordRequestEvent) error {
-			ctx := application.WithAuditRequestMeta(event.Request.Context(), application.AuditRequestMeta{IP: event.RealIP(), UserAgent: event.Request.UserAgent()})
+			ctx := auditRequestContext(event.RequestEvent)
 			if err := base.VerifyCaptcha(ctx, domain.CaptchaFlowLogin, event.Request.Header.Get("X-SubFlow-Captcha"), event.RealIP()); err != nil {
 				return event.BadRequestError("captcha_verification_failed", nil)
 			}
@@ -246,7 +263,16 @@ func main() {
 		}}).RegisterRoutes(e)
 		(&httpapi.CollaborationAPI{Service: &application.CollaborationService{Base: base, Events: events, Mailer: &mailer.Native{App: e.App}, Environment: runtime.Environment, ApplicationURL: func() string { return e.App.Settings().Meta.AppURL }}}).RegisterRoutes(e)
 		web.Register(e)
-		fmt.Print(setupStartupNotice(*setupLink))
+		if *setupLink == "" {
+				// Migrations only issue the link on a fresh database; until setup
+				// completes, every later start issues a new one.
+				link, linkErr := pbadapter.IssueSetupLink(e.App, setupURL)
+				if linkErr != nil {
+					return linkErr
+				}
+				*setupLink = link
+			}
+			withSetupNoticeAfterBanner(e, func() string { return setupStartupNotice(*setupLink) }, os.Stdout)
 		if err := manager.Complete(func() error {
 			return upgrade.ReconcileDurableEvents(context.Background(), e.App, "pocketbase", manager.Dir, runtime.EncryptionKey)
 		}); err != nil {
