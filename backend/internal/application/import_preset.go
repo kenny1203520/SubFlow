@@ -34,6 +34,9 @@ type importRow struct {
 	splitMode                     domain.SplitMode
 	participants                  string
 	notes                         string
+	// hundredths marks amounts written as minor units divided by 100 whatever
+	// the currency, as exports without the exchange rate columns did.
+	hundredths bool
 }
 
 type importSheet struct {
@@ -176,10 +179,11 @@ func (p subflowPreset) read(records []csvRecord, _ ImportOptions) (importSheet, 
 	}
 	sheet := importSheet{headers: records[index].cells}
 	columns := columnIndexes(sheet.headers)
+	_, hasRate := columns[msgs.headers[exportColumnRate]]
 	for _, record := range records[index+1:] {
 		cell := cellReader(record, columns)
 		row := importRow{
-			line: record.line,
+			line: record.line, hundredths: !hasRate,
 			date: cell(msgs.headers[exportColumnDate]), title: cell(msgs.headers[exportColumnName]),
 			amount: cell(msgs.headers[exportColumnAmount]), currency: cell(msgs.headers[exportColumnCurrency]),
 			category: cell(msgs.headers[exportColumnCategory]), notes: cell(msgs.headers[exportColumnNotes]),

@@ -181,7 +181,11 @@ func (p *importPlanner) plan(ctx context.Context, row importRow, plan *importPla
 	result.preview.Currency = string(currency)
 	date, dateOK := parseImportDate(row.date, p.location)
 	digits, currencyErr := domain.CurrencyDigits(currency)
-	amount, amountOK := parseDecimal(row.amount, digits)
+	textDigits := digits
+	if row.hundredths {
+		textDigits = 2
+	}
+	amount, amountOK := parseDecimal(row.amount, textDigits)
 	var problems []string
 	if !dateOK {
 		problems = append(problems, "invalid_date")
@@ -219,7 +223,7 @@ func (p *importPlanner) plan(ctx context.Context, row importRow, plan *importPla
 		result.settlement = settlement
 		return result, nil
 	}
-	expense, warnings, problem, err := p.expense(ctx, row, date, amount, currency, digits)
+	expense, warnings, problem, err := p.expense(ctx, row, date, amount, currency, textDigits)
 	if err != nil {
 		return result, err
 	}

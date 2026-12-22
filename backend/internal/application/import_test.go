@@ -439,3 +439,21 @@ func TestImportQueuesSettlementsForApproval(t *testing.T) {
 		t.Fatal("settlement skipped approval")
 	}
 }
+
+// Exports written before the exchange rate columns divided every amount by 100.
+func TestImportReadsOlderExportsOfCurrenciesWithoutTwoDecimals(t *testing.T) {
+	f := newSharesFixture(t)
+	f.group.Currency = "JPY"
+	if err := f.stores.Groups.Update(context.Background(), f.group); err != nil {
+		t.Fatal(err)
+	}
+	data := "note,,,,,,,,,\nType,Date,Name,Amount,Currency,Category,Payer / Receiver,Status,Split detail,Notes\n" +
+		"Expense,2026-08-01,Ramen,10.00,JPY,," + payerName + ",," + payerName + ":6.00; " + otherName + ":4.00,\n"
+	if _, err := f.commit(t, f.payer, data, application.ImportOptions{}); err != nil {
+		t.Fatal(err)
+	}
+	value := f.expenses(t)[0]
+	if value.AmountMinor != 1000 || len(value.Splits) != 2 || value.Splits[0].AmountMinor+value.Splits[1].AmountMinor != 1000 {
+		t.Fatalf("expense = %+v", value)
+	}
+}
