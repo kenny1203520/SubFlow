@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"strings"
+	"unicode"
 	"unicode/utf8"
 
 	"subflow/internal/domain"
@@ -176,10 +177,29 @@ func (s *ChatService) saveParticipant(ctx context.Context, actor ChatActor) erro
 }
 
 func chatDisplayName(identity domain.ChatIdentity) string {
-	name := strings.Join(strings.Fields(identity.DisplayName), " ")
-	if name == "" {
-		return "Chat member"
+	if name := CleanChatName(identity.DisplayName); name != "" {
+		return name
 	}
+	return "Chat member"
+}
+
+// CleanChatName makes a name someone else chose safe to put in a chat message
+// or a ledger: one line, without control or direction-changing characters, and
+// of bounded length.
+func CleanChatName(value string) string {
+	value = strings.Map(func(r rune) rune {
+		switch {
+		case unicode.IsSpace(r):
+			return ' '
+		// The joiners shape emoji and several scripts.
+		case r == '\u200c' || r == '\u200d':
+			return r
+		case unicode.In(r, unicode.Cc, unicode.Cf):
+			return -1
+		}
+		return r
+	}, value)
+	name := strings.Join(strings.Fields(value), " ")
 	if utf8.RuneCountInString(name) > maxChatDisplayName {
 		name = string([]rune(name)[:maxChatDisplayName])
 	}
