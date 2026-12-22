@@ -312,15 +312,20 @@ func (r *ChatRepo) ClaimEvent(ctx context.Context, platform, eventID string) (bo
 	return false, saveErr
 }
 
-func (r *ChatRepo) ReleaseEvent(ctx context.Context, platform, eventID string) error {
-	return r.remove(ctx, CollectionChatEvents, "platform={:platform} && event_id={:event}", dbx.Params{"platform": platform, "event": eventID})
-}
-
-func (r *ChatRepo) PruneEvents(ctx context.Context, before time.Time) error {
+// prune deletes rows of a collection whose date column is older than before.
+func (r *ChatRepo) prune(ctx context.Context, collection, column string, before time.Time) error {
 	cutoff, err := types.ParseDateTime(before)
 	if err != nil {
 		return err
 	}
-	_, err = r.app(ctx).DB().NewQuery("DELETE FROM " + CollectionChatEvents + " WHERE created < {:before}").Bind(dbx.Params{"before": cutoff.String()}).Execute()
+	_, err = r.app(ctx).DB().NewQuery("DELETE FROM " + collection + " WHERE " + column + " < {:before}").Bind(dbx.Params{"before": cutoff.String()}).Execute()
 	return err
+}
+
+func (r *ChatRepo) PruneEvents(ctx context.Context, before time.Time) error {
+	return r.prune(ctx, CollectionChatEvents, "created", before)
+}
+
+func (r *ChatRepo) PruneTokens(ctx context.Context, expiredBefore time.Time) error {
+	return r.prune(ctx, CollectionChatTokens, "expires_at", expiredBefore)
 }

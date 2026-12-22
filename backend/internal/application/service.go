@@ -414,6 +414,13 @@ func (s *Service) createTempMember(ctx context.Context, userID, groupID, display
 	if err := s.groupPermission(ctx, userID, groupID, "group.members.manage"); err != nil {
 		return nil, err
 	}
+	return s.addPlaceholder(ctx, userID, groupID, displayName)
+}
+
+// addPlaceholder creates a placeholder member for a caller that has already
+// authorised it. An empty actorID records the placeholder as its own creator,
+// for a chat participant joining by their first write.
+func (s *Service) addPlaceholder(ctx context.Context, actorID, groupID, displayName string) (*domain.Membership, error) {
 	displayName = strings.TrimSpace(displayName)
 	if displayName == "" {
 		return nil, domain.ErrInvalid
@@ -428,7 +435,11 @@ func (s *Service) createTempMember(ctx context.Context, userID, groupID, display
 		if createErr = s.Stores.Memberships.Create(tx, membership); createErr != nil {
 			return createErr
 		}
-		return s.audit(tx, userID, groupID, "temp_member.created", "membership", membership.ID, "success", encodeAuditSummary(map[string]any{"name": displayName}, nil))
+		actor := actorID
+		if actor == "" {
+			actor = placeholder.ID
+		}
+		return s.audit(tx, actor, groupID, "temp_member.created", "membership", membership.ID, "success", encodeAuditSummary(map[string]any{"name": displayName}, nil))
 	})
 	if err != nil {
 		return nil, err
@@ -1310,6 +1321,13 @@ func (s *Service) DeleteExpense(ctx context.Context, userID, id string) error {
 	} else if err = s.groupPermission(ctx, userID, v.GroupID, "ledger.expenses.delete"); err != nil {
 		return err
 	}
+	return s.removeExpense(ctx, userID, v)
+}
+
+// removeExpense deletes an expense whose delete authority the caller has
+// already checked. The historical-record and attachment rules apply here.
+func (s *Service) removeExpense(ctx context.Context, userID string, v *domain.Expense) (err error) {
+	id := v.ID
 	historical, historicalErr := s.expenseIsHistorical(ctx, userID, v)
 	if historicalErr != nil {
 		return historicalErr

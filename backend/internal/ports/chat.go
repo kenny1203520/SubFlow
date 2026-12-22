@@ -54,13 +54,13 @@ type ChatTokenRepository interface {
 	// ConsumeToken marks an unused token used, or returns domain.ErrConflict.
 	// Call it inside a transaction.
 	ConsumeToken(ctx context.Context, id string, at time.Time) error
+	PruneTokens(ctx context.Context, expiredBefore time.Time) error
 }
 
 type ChatEventRepository interface {
 	// ClaimEvent records a platform event and reports false when it was
 	// already recorded.
 	ClaimEvent(ctx context.Context, platform, eventID string) (bool, error)
-	ReleaseEvent(ctx context.Context, platform, eventID string) error
 	PruneEvents(ctx context.Context, before time.Time) error
 }
 
