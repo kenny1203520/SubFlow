@@ -31,8 +31,9 @@ func TestChatWebContractFixtureMatchesAdapters(t *testing.T) {
 		Platforms    map[string][]domain.ChatPlatformField `json:"platforms"`
 		ResponseKeys []string                              `json:"platformResponseKeys"`
 		BindingID    string                                `json:"bindingId"`
+		SelfMember   string                                `json:"selfMemberId"`
 		MiniApps     map[string]string                     `json:"miniApps"`
-	}{Platforms: map[string][]domain.ChatPlatformField{}, BindingID: bindingID, MiniApps: map[string]string{}}
+	}{Platforms: map[string][]domain.ChatPlatformField{}, BindingID: bindingID, SelfMember: application.ChatSelf, MiniApps: map[string]string{}}
 
 	settings := map[string]string{
 		telegram.BotNameKey: "subflow_bot", telegram.AppNameKey: "ledger",

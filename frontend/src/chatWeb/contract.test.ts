@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { describe, expect, it } from 'vitest'
 import { chatFieldKeys, type ChatPlatform, type ChatPlatformField } from '../api/chat'
 import { chatMessages } from '../locales/chat'
+import { SELF_MEMBER_ID } from './client'
 import { readChatEntry } from './entry'
 
 // Written and checked by the Go test chat_contract_test.go.
@@ -10,6 +11,7 @@ const contract = JSON.parse(readFileSync(join(process.cwd(), '..', 'backend', 'i
   platforms: Record<string, ChatPlatformField[]>
   platformResponseKeys: string[]
   bindingId: string
+  selfMemberId: string
   miniApps: Record<string, string>
 }
 
@@ -48,6 +50,10 @@ describe('contract with the chat adapters', () => {
       expect(entry).toMatchObject({ kind: 'platform', platform, binding: contract.bindingId })
       if (platform === 'line' && entry?.kind === 'platform') expect(entry.params.get('liffId')).toBe(new URL(link).pathname.slice(1))
     }
+  })
+
+  it('names the user themselves as the server expects', () => {
+    expect(SELF_MEMBER_ID).toBe(contract.selfMemberId)
   })
 
   it('never takes a linking code from the query', () => {

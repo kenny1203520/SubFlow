@@ -87,6 +87,7 @@
     "webhookUrl"
   ],
   "bindingId": "bindingid000001",
+  "selfMemberId": "me",
   "miniApps": {
     "line": "https://liff.line.me/1234567890-AbCdEfGh?binding=bindingid000001&liffId=1234567890-AbCdEfGh&platform=line",
     "telegram": "https://t.me/subflow_bot/ledger?startapp=bindingid000001"

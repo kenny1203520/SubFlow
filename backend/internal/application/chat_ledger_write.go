@@ -11,6 +11,10 @@ import (
 	"subflow/internal/ports"
 )
 
+// ChatSelf stands for the actor's own member wherever a new expense names a
+// member. Someone who has not written yet has no member id to send.
+const ChatSelf = "me"
+
 // ChatExpenseInput is an expense as a chat or its web page describes it. On
 // update, a zero field keeps the stored value.
 type ChatExpenseInput struct {
@@ -79,18 +83,33 @@ func (s *ChatService) createChatExpense(ctx context.Context, actor ChatActor, in
 		if joined, err = s.ensureMember(tx, actor); err != nil {
 			return err
 		}
+		self := func(id string) string {
+			if id == ChatSelf {
+				return joined.MemberID
+			}
+			return id
+		}
 		expense := value
-		if expense.PaidBy = input.PaidBy; expense.PaidBy == "" {
+		if expense.PaidBy = self(input.PaidBy); expense.PaidBy == "" {
 			expense.PaidBy = joined.MemberID
 		}
+		expense.Splits = nil
+		for _, split := range value.Splits {
+			own := *split
+			own.UserID = self(own.UserID)
+			expense.Splits = append(expense.Splits, &own)
+		}
 		if len(expense.Splits) == 0 {
-			participants := input.Participants
+			participants := slices.Clone(input.Participants)
+			for i := range participants {
+				participants[i] = self(participants[i])
+			}
 			if len(participants) == 0 {
 				if participants, err = s.Base.memberIDs(tx, group.ID); err != nil {
 					return err
 				}
 			} else if input.WithPayer && !slices.Contains(participants, expense.PaidBy) {
-				participants = append(slices.Clone(participants), expense.PaidBy)
+				participants = append(participants, expense.PaidBy)
 			}
 			expense.SplitMode = domain.SplitEqual
 			for _, id := range participants {

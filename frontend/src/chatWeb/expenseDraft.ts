@@ -2,13 +2,12 @@ import { majorToMinor, minorToInput } from '../api/money'
 import { buildSplits, splitError, splitValues } from '../api/splitStrategies'
 import type { Currency, RateMode, SplitMode } from '../api/types'
 import { toDateInput, todayInput } from '../dateInput'
-import type { ChatContext, ChatExpense, ChatExpenseInput } from './client'
+import { SELF_MEMBER_ID, type ChatContext, type ChatExpense, type ChatExpenseInput } from './client'
 
 export interface ExpenseDraft {
   title: string
   amount: string | number
   currency: Currency
-  /** Empty means whoever is using the page, who may not be a member yet. */
   paidBy: string
   date: string
   notes: string
@@ -20,17 +19,21 @@ export interface ExpenseDraft {
   values: Record<string, string>
 }
 
-/** Everyone the split editor lists: the members, plus anyone already in the split. */
+/** The user's member id, or the stand-in while they are not a member yet. */
+export const selfMemberId = (context: ChatContext) => context.me.memberId || SELF_MEMBER_ID
+
+/** Everyone the split editor lists: the members, the user, plus anyone already in the split. */
 export function draftMemberIds(context: ChatContext, expense?: ChatExpense) {
-  return [...new Set([...context.members.map(member => member.id), ...(expense?.splits ?? []).map(split => split.userId)])]
+  const self = context.me.memberId || expense ? [] : [SELF_MEMBER_ID]
+  return [...new Set([...self, ...context.members.map(member => member.id), ...(expense?.splits ?? []).map(split => split.userId)])]
 }
 
 export function newDraft(context: ChatContext, expense?: ChatExpense): ExpenseDraft {
-  const { group, me } = context
+  const { group } = context
   const ids = draftMemberIds(context, expense)
   if (!expense) {
     return {
-      title: '', amount: '', currency: group.currency, paidBy: me.memberId, date: todayInput(group.timezone), notes: '', categoryId: '',
+      title: '', amount: '', currency: group.currency, paidBy: selfMemberId(context), date: todayInput(group.timezone), notes: '', categoryId: '',
       rateMode: 'automatic', exchangeRate: '', splitMode: 'equal', participants: Object.fromEntries(ids.map(id => [id, true])), values: {},
     }
   }
@@ -44,14 +47,6 @@ export function newDraft(context: ChatContext, expense?: ChatExpense): ExpenseDr
   }
 }
 
-/**
- * Someone without a member id cannot name themselves in a split, so an equal
- * split of everyone is left to the server, which counts them in.
- */
-export function splitsWithEveryone(draft: ExpenseDraft, context: ChatContext) {
-  return !context.me.memberId && draft.splitMode === 'equal' && context.members.every(member => draft.participants[member.id])
-}
-
 const selected = (draft: ExpenseDraft) => Object.keys(draft.participants).filter(id => draft.participants[id])
 
 /** The message key explaining why the draft cannot be saved, or null. */
@@ -60,7 +55,6 @@ export function draftError(draft: ExpenseDraft, context: ChatContext) {
   const total = majorToMinor(draft.amount || 0, draft.currency)
   if (!(total > 0)) return 'invalidRequest' as const
   if (draft.currency !== context.group.currency && draft.rateMode === 'manual' && !(Number(draft.exchangeRate) > 0)) return 'invalidRequest' as const
-  if (splitsWithEveryone(draft, context)) return null
   return splitError(draft.splitMode, selected(draft), draft.values, total, draft.currency, draft.paidBy)
 }
 
@@ -75,9 +69,7 @@ export function draftInput(draft: ExpenseDraft, context: ChatContext, expense?: 
     input.rateMode = draft.rateMode
     if (draft.rateMode === 'manual') input.exchangeRate = String(draft.exchangeRate)
   }
-  if (!splitsWithEveryone(draft, context)) {
-    input.splitMode = draft.splitMode
-    input.splits = buildSplits(draft.splitMode, selected(draft), draft.values, draft.currency)
-  }
+  input.splitMode = draft.splitMode
+  input.splits = buildSplits(draft.splitMode, selected(draft), draft.values, draft.currency)
   return input
 }
