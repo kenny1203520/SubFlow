@@ -117,6 +117,15 @@ func (s *ChatService) Actor(ctx context.Context, identity domain.ChatIdentity, c
 		actor.MemberID = actor.AccountID
 		return actor, nil
 	}
+	if actor.AccountID != "" {
+		removed, err := s.Base.Stores.Chat.Removed(ctx, groupID, actor.AccountID)
+		if err != nil {
+			return actor, err
+		}
+		if removed {
+			return actor, withReason("removed_member", domain.ErrForbidden)
+		}
+	}
 	if participant == nil || participant.UserID == "" {
 		return actor, nil
 	}
@@ -180,7 +189,14 @@ func chatDisplayName(identity domain.ChatIdentity) string {
 // ensureMember gives the actor a group membership on its first write: the
 // linked account joins the group, anyone else gets a placeholder member. It
 // runs inside the transaction of that write.
-func (s *ChatService) ensureMember(tx context.Context, actor ChatActor) (ChatActor, error) {
+func (s *ChatService) ensureMember(tx context.Context, resolved ChatActor) (ChatActor, error) {
+	// Resolve again inside the transaction: another write may have created the
+	// member, or removed it, since the request was authorized.
+	actor, err := s.Actor(tx, resolved.Identity, resolved.ChatID, resolved.GroupID)
+	if err != nil {
+		return resolved, err
+	}
+	actor.Limited = resolved.Limited
 	if actor.MemberID != "" {
 		if actor.participant == nil || actor.participant.UserID != actor.MemberID {
 			return actor, s.saveParticipant(tx, actor)

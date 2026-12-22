@@ -49,6 +49,18 @@ func TestChatbotMigrationUpgradesAndIsIdempotent(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	audits, err := app.FindCollectionByNameOrId(pbadapter.CollectionAuditLogs)
+	if err != nil {
+		t.Fatal(err)
+	}
+	removal := core.NewRecord(audits)
+	for key, value := range map[string]any{"actor": user.Id, "group": group.Id, "scope": "group", "action": "member.removed", "resource": "membership", "resource_id": "formermember001", "outcome": "success", "hash": "test-hash"} {
+		removal.Set(key, value)
+	}
+	if err := app.Save(removal); err != nil {
+		t.Fatal(err)
+	}
+
 	for range 2 {
 		if err := RunMigrations(context.Background(), app, manager, all, audit); err != nil {
 			t.Fatal(err)
@@ -68,6 +80,9 @@ func TestChatbotMigrationUpgradesAndIsIdempotent(t *testing.T) {
 		if collection.ListRule != nil || collection.ViewRule != nil || collection.CreateRule != nil || collection.UpdateRule != nil || collection.DeleteRule != nil {
 			t.Fatalf("%s must not be reachable through the collection API", spec.name)
 		}
+	}
+	if records, err := app.FindRecordsByFilter(pbadapter.CollectionChatRemovals, "user_id='formermember001'", "", 0, 0); err != nil || len(records) != 1 {
+		t.Fatalf("earlier removal not recorded once: %d, %v", len(records), err)
 	}
 	events, err := app.FindCollectionByNameOrId(pbadapter.CollectionChatEvents)
 	if err != nil {

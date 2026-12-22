@@ -34,7 +34,13 @@ type ChatIdentityRepository interface {
 	Participations(ctx context.Context, platform, externalID string) ([]domain.ChatParticipant, error)
 	// SaveParticipant creates the row, or updates it when ID is set.
 	SaveParticipant(context.Context, *domain.ChatParticipant) error
-	DeleteParticipations(ctx context.Context, platform, externalID string) error
+	DeleteParticipant(ctx context.Context, id string) error
+	// MarkRemoved remembers that a user was removed from a group, so no chat
+	// path lets them back in. ClearRemoved is for a real re-invitation.
+	MarkRemoved(ctx context.Context, groupID, userID string) error
+	ClearRemoved(ctx context.Context, groupID, userID string) error
+	Removed(ctx context.Context, groupID, userID string) (bool, error)
+	RemovedGroups(ctx context.Context, userID string) ([]string, error)
 	// ExternalAuthUser finds the account an OAuth provider id signs in to.
 	ExternalAuthUser(ctx context.Context, provider, providerID string) (string, error)
 }

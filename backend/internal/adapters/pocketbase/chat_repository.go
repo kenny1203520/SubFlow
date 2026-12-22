@@ -22,6 +22,7 @@ const (
 	CollectionChatRecords      = "chat_records"
 	CollectionChatTokens       = "chat_tokens"
 	CollectionChatEvents       = "chat_events"
+	CollectionChatRemovals     = "chat_removals"
 )
 
 type ChatRepo struct{ *Repository }
@@ -219,8 +220,41 @@ func (r *ChatRepo) SaveParticipant(ctx context.Context, value *domain.ChatPartic
 	return err
 }
 
-func (r *ChatRepo) DeleteParticipations(ctx context.Context, platform, externalID string) error {
-	return r.remove(ctx, CollectionChatParticipants, "platform={:platform} && external_id={:external}", dbx.Params{"platform": platform, "external": externalID})
+func (r *ChatRepo) DeleteParticipant(ctx context.Context, id string) error {
+	return r.remove(ctx, CollectionChatParticipants, "id={:id}", dbx.Params{"id": id})
+}
+
+func (r *ChatRepo) MarkRemoved(ctx context.Context, groupID, userID string) error {
+	removed, err := r.Removed(ctx, groupID, userID)
+	if err != nil || removed {
+		return err
+	}
+	_, err = r.save(ctx, CollectionChatRemovals, "", map[string]any{"group": groupID, "user_id": userID})
+	return err
+}
+
+func (r *ChatRepo) ClearRemoved(ctx context.Context, groupID, userID string) error {
+	return r.remove(ctx, CollectionChatRemovals, "group={:group} && user_id={:user}", dbx.Params{"group": groupID, "user": userID})
+}
+
+func (r *ChatRepo) Removed(ctx context.Context, groupID, userID string) (bool, error) {
+	_, err := r.find(ctx, CollectionChatRemovals, "group={:group} && user_id={:user}", dbx.Params{"group": groupID, "user": userID})
+	if errors.Is(err, domain.ErrNotFound) {
+		return false, nil
+	}
+	return err == nil, err
+}
+
+func (r *ChatRepo) RemovedGroups(ctx context.Context, userID string) ([]string, error) {
+	records, err := r.all(ctx, CollectionChatRemovals, "user_id={:user}", "created", dbx.Params{"user": userID})
+	if err != nil {
+		return nil, err
+	}
+	ids := make([]string, 0, len(records))
+	for _, record := range records {
+		ids = append(ids, record.GetString("group"))
+	}
+	return ids, nil
 }
 
 func (r *ChatRepo) ExternalAuthUser(ctx context.Context, provider, providerID string) (string, error) {

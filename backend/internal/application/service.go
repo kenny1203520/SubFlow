@@ -384,6 +384,9 @@ func (s *Service) removeMember(ctx context.Context, userID, groupID, memberID st
 		if deleteErr := s.Stores.Memberships.Delete(tx, groupID, memberID); deleteErr != nil {
 			return deleteErr
 		}
+		if err := s.markRemoved(tx, groupID, memberID); err != nil {
+			return err
+		}
 		return s.audit(tx, userID, groupID, "member.removed", "membership", memberID, "success", encodeAuditSummary(map[string]any{"role": string(role)}, nil))
 	}); err != nil {
 		return err

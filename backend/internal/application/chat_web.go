@@ -33,6 +33,11 @@ func (s *ChatService) WebLinks(ctx context.Context, identity domain.ChatIdentity
 			if binding.Platform != identity.Platform {
 				continue
 			}
+			if reaches, err := s.reaches(ctx, identity, &binding); err != nil {
+				return nil, err
+			} else if !reaches {
+				continue
+			}
 			group, err := s.Base.Stores.Groups.Get(ctx, groupID)
 			if err != nil {
 				return nil, err
@@ -65,9 +70,42 @@ func (s *ChatService) JoinedGroups(ctx context.Context, identity domain.ChatIden
 	}
 	ids := make([]string, 0, len(rows))
 	for _, row := range rows {
-		ids = append(ids, row.GroupID)
+		bindings, err := s.Base.Stores.Chat.BindingsByGroup(ctx, row.GroupID)
+		if err != nil {
+			return nil, err
+		}
+		for _, binding := range bindings {
+			if binding.Platform != identity.Platform {
+				continue
+			}
+			reaches, err := s.reaches(ctx, identity, &binding)
+			if err != nil {
+				return nil, err
+			}
+			if reaches {
+				ids = append(ids, row.GroupID)
+			}
+		}
 	}
 	return ids, nil
+}
+
+// reaches reports whether the identity belongs to the chat now bound: it took
+// part in that very chat, or its linked account is a member. Having been in a
+// chat the group used before does not count.
+func (s *ChatService) reaches(ctx context.Context, identity domain.ChatIdentity, binding *domain.ChatBinding) (bool, error) {
+	participant, err := s.Base.Stores.Chat.Participant(ctx, identity.Platform, identity.ExternalID, binding.GroupID)
+	if err == nil && participant.ChatID == binding.ChatID {
+		return true, nil
+	}
+	if err != nil && !errors.Is(err, domain.ErrNotFound) {
+		return false, err
+	}
+	account, err := s.Account(ctx, identity)
+	if err != nil || account == "" {
+		return false, err
+	}
+	return s.isMember(ctx, binding.GroupID, account)
 }
 
 type chatSession struct {
@@ -156,25 +194,12 @@ func (s *ChatService) platformWebSession(ctx context.Context, identity domain.Ch
 	if err != nil {
 		return nil, err
 	}
-	_, err = s.Base.Stores.Chat.Participant(ctx, identity.Platform, identity.ExternalID, binding.GroupID)
-	if errors.Is(err, domain.ErrNotFound) {
-		account, accountErr := s.Account(ctx, identity)
-		if accountErr != nil {
-			return nil, accountErr
-		}
-		member := false
-		if account != "" {
-			if member, accountErr = s.isMember(ctx, binding.GroupID, account); accountErr != nil {
-				return nil, accountErr
-			}
-		}
-		if !member {
-			return nil, withReason("not_participant", domain.ErrForbidden)
-		}
-		err = nil
-	}
+	reaches, err := s.reaches(ctx, identity, binding)
 	if err != nil {
 		return nil, err
+	}
+	if !reaches {
+		return nil, withReason("not_participant", domain.ErrForbidden)
 	}
 	return s.newSession(ctx, chatSession{Platform: identity.Platform, External: identity.ExternalID, Chat: binding.ChatID, Group: binding.GroupID, Name: chatDisplayName(identity)}, "platform")
 }

@@ -1,0 +1,150 @@
+package chatbot_test
+
+import (
+	"context"
+	"testing"
+
+	"subflow/internal/application"
+	"subflow/internal/chatbot/fake"
+	"subflow/internal/domain"
+)
+
+func identity(user string) domain.ChatIdentity {
+	return domain.ChatIdentity{Platform: fake.Name, ExternalID: user, DisplayName: user}
+}
+
+// linkedRoom is a chat bound to a group that Ann (users[1]) owns, with Ben's
+// identity linked to users[2].
+func linkedRoom(t *testing.T) (*fixture, string) {
+	t.Helper()
+	f := newFixture(t)
+	f.link("ann", f.users[1])
+	f.link("ben", f.users[2])
+	f.expect("room", "ann", "/new Trip", "Trip")
+	return f, f.binding("room").GroupID
+}
+
+func (f *fixture) isMember(group, user string) bool {
+	f.t.Helper()
+	return f.count("group_members", "group='"+group+"' && user='"+user+"'") == 1
+}
+
+func (f *fixture) join(group, user string) {
+	f.t.Helper()
+	if err := f.stores.Memberships.Create(context.Background(), &domain.Membership{GroupID: group, UserID: user, Role: domain.RoleMember}); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f *fixture) remove(group, user string) {
+	f.t.Helper()
+	if err := f.service.RemoveMember(context.Background(), f.users[1], group, user); err != nil {
+		f.t.Fatal(err)
+	}
+}
+
+func (f *fixture) refusedAsRemoved(group, user string) {
+	f.t.Helper()
+	f.expect("room", "ben", "/add 9999 back-again", "no longer a member")
+	if f.isMember(group, user) || f.count("expenses", "title='back-again'") != 0 {
+		f.t.Fatal("a removed member got back in")
+	}
+}
+
+func TestRemovedMemberCannotRejoinByUnlinking(t *testing.T) {
+	f, group := linkedRoom(t)
+	f.expect("room", "ben", "/add 100 lunch", "Added")
+	f.remove(group, f.users[2])
+	members := f.count("group_members", "group='"+group+"'")
+	f.refusedAsRemoved(group, f.users[2])
+	f.expect("ben", "ben", "/unlink", "unlinked")
+	f.refusedAsRemoved(group, f.users[2])
+	f.link("ben", f.users[2])
+	f.refusedAsRemoved(group, f.users[2])
+	if f.count("group_members", "group='"+group+"'") != members {
+		t.Fatal("a member was added")
+	}
+}
+
+func TestRemovedMemberWhoNeverWroteStaysOut(t *testing.T) {
+	f, group := linkedRoom(t)
+	f.join(group, f.users[2])
+	f.remove(group, f.users[2])
+	// The identity never touched this chat before the removal.
+	f.refusedAsRemoved(group, f.users[2])
+	f.expect("ben", "ben", "/unlink", "unlinked")
+	f.refusedAsRemoved(group, f.users[2])
+}
+
+func TestRemovedPlaceholderStaysOutAfterLinking(t *testing.T) {
+	f := newFixture(t)
+	f.link("ann", f.users[1])
+	f.expect("room", "ann", "/new Trip", "Trip")
+	group := f.binding("room").GroupID
+	f.expect("room", "ben", "/add 100 lunch", "Added")
+	f.remove(group, f.memberOf("room", "ben"))
+	f.link("ben", f.users[2])
+	f.refusedAsRemoved(group, f.users[2])
+}
+
+func TestInvitationLetsARemovedMemberBack(t *testing.T) {
+	f, group := linkedRoom(t)
+	ctx := context.Background()
+	f.join(group, f.users[2])
+	f.remove(group, f.users[2])
+	collaboration := &application.CollaborationService{Base: f.service, Environment: "development", AppURL: appURL}
+	invitation, err := collaboration.CreateInvitation(ctx, f.users[1], group, "ben@chat.example")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if _, err := collaboration.AcceptInvitationByID(ctx, f.users[2], invitation.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.expect("room", "ben", "/add 10 welcome-back", "Added")
+}
+
+func TestOldChatMembersCannotReachAReboundGroup(t *testing.T) {
+	f, group := linkedRoom(t)
+	ctx := context.Background()
+	f.expect("room", "mallory", "/balance", "Trip")
+	f.expect("room", "ann", "/unbind", "unbound")
+	f.expect("new-room", "ann", "/bind Trip", "Trip")
+	f.expect("new-room", "ann", "/add 500 confidential", "Added")
+	binding := f.binding("new-room")
+	if session, err := f.chat.PlatformWebSession(ctx, identity("mallory"), binding.ID); err == nil {
+		t.Fatalf("an old chat member got a session for %s", session.GroupID)
+	}
+	if groups, err := f.chat.JoinedGroups(ctx, identity("mallory")); err != nil || len(groups) != 0 {
+		t.Fatalf("joined = %v, %v", groups, err)
+	}
+	if links, err := f.chat.WebLinks(ctx, identity("mallory"), []string{group}); err != nil || len(links) != 0 {
+		t.Fatalf("links = %v, %v", links, err)
+	}
+	// Linked members of the group and people in the new chat still get in.
+	if _, err := f.chat.PlatformWebSession(ctx, identity("ann"), binding.ID); err != nil {
+		t.Fatal(err)
+	}
+	f.expect("new-room", "mallory", "/balance", "Trip")
+	if _, err := f.chat.PlatformWebSession(ctx, identity("mallory"), binding.ID); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestTwoFirstWritesMakeOneMember(t *testing.T) {
+	f, group := linkedRoom(t)
+	ctx := context.Background()
+	before := f.count("group_members", "group='"+group+"'")
+	first, err := f.chat.Actor(ctx, identity("newbie"), "room", group)
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := first
+	for _, actor := range []application.ChatActor{first, second} {
+		if _, _, err := f.chat.CreateExpense(ctx, actor, application.ChatExpenseInput{Title: "t", AmountMinor: 100}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if added := f.count("group_members", "group='"+group+"'") - before; added != 1 {
+		t.Fatalf("%d members added for one identity", added)
+	}
+}

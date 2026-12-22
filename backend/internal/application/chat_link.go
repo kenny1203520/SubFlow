@@ -156,8 +156,27 @@ func (s *ChatService) adopt(tx context.Context, userID string, row domain.ChatPa
 		return nil
 	}
 	member, err := s.isMember(tx, row.GroupID, row.UserID)
-	if err != nil || !member {
+	if err != nil {
 		return err
+	}
+	joined, err := s.isMember(tx, row.GroupID, userID)
+	if err != nil {
+		return err
+	}
+	if !member {
+		// The person was removed under their chat placeholder: that follows
+		// them to the account, on every identity they link.
+		removed, err := s.Base.Stores.Chat.Removed(tx, row.GroupID, row.UserID)
+		if err != nil || !removed || joined {
+			return err
+		}
+		return s.Base.Stores.Chat.MarkRemoved(tx, row.GroupID, userID)
+	}
+	if !joined {
+		// Linking must not undo a removal of the account.
+		if removed, err := s.Base.Stores.Chat.Removed(tx, row.GroupID, userID); err != nil || removed {
+			return err
+		}
 	}
 	placeholder, err := s.Base.Stores.Users.Get(tx, row.UserID)
 	if err != nil {
@@ -165,10 +184,6 @@ func (s *ChatService) adopt(tx context.Context, userID string, row domain.ChatPa
 	}
 	if !placeholder.Placeholder || placeholder.LinkedUserID != "" {
 		return nil
-	}
-	joined, err := s.isMember(tx, row.GroupID, userID)
-	if err != nil {
-		return err
 	}
 	if !joined {
 		if err := s.Base.Stores.Memberships.Create(tx, &domain.Membership{GroupID: row.GroupID, UserID: userID, Role: domain.RoleMember}); err != nil {
@@ -262,13 +277,66 @@ func (s *ChatService) unlink(ctx context.Context, account *domain.ChatAccount, d
 		if err := s.Base.Stores.Chat.DeleteAccount(tx, account.ID); err != nil {
 			return err
 		}
-		if err := s.Base.Stores.Chat.DeleteParticipations(tx, account.Platform, account.ExternalID); err != nil {
+		if err := s.forgetParticipation(tx, account); err != nil {
 			return err
 		}
 		return s.Base.audit(tx, account.UserID, "", AuditChatUnlinked, chatResource, account.ID, "success", encodeAuditSummary(details, nil))
 	})
 	if err != nil {
 		return s.fail(ctx, account.UserID, "", AuditChatUnlinked, details, err)
+	}
+	return nil
+}
+
+// forgetParticipation drops an unlinked identity's participation, except where
+// it is what keeps a removed person out.
+func (s *ChatService) forgetParticipation(tx context.Context, account *domain.ChatAccount) error {
+	rows, err := s.Base.Stores.Chat.Participations(tx, account.Platform, account.ExternalID)
+	if err != nil {
+		return err
+	}
+	removedFrom, err := s.Base.Stores.Chat.RemovedGroups(tx, account.UserID)
+	if err != nil {
+		return err
+	}
+	barred := map[string]bool{}
+	for _, groupID := range removedFrom {
+		member, err := s.isMember(tx, groupID, account.UserID)
+		if err != nil {
+			return err
+		}
+		barred[groupID] = !member
+	}
+	for _, row := range rows {
+		if barred[row.GroupID] {
+			// Name the removed account, so the identity stays refused.
+			row.UserID = account.UserID
+			if err := s.Base.Stores.Chat.SaveParticipant(tx, &row); err != nil {
+				return err
+			}
+			delete(barred, row.GroupID)
+			continue
+		}
+		if row.UserID != "" {
+			member, err := s.isMember(tx, row.GroupID, row.UserID)
+			if err != nil {
+				return err
+			}
+			if !member {
+				continue
+			}
+		}
+		if err := s.Base.Stores.Chat.DeleteParticipant(tx, row.ID); err != nil {
+			return err
+		}
+	}
+	for groupID, isBarred := range barred {
+		if !isBarred {
+			continue
+		}
+		if err := s.Base.Stores.Chat.SaveParticipant(tx, &domain.ChatParticipant{Platform: account.Platform, ExternalID: account.ExternalID, GroupID: groupID, UserID: account.UserID, DisplayName: account.DisplayName}); err != nil {
+			return err
+		}
 	}
 	return nil
 }

@@ -1,6 +1,7 @@
 package upgrade
 
 import (
+	"context"
 	"fmt"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
@@ -10,7 +11,7 @@ import (
 
 const (
 	ChatbotID       = "0010_chatbot"
-	ChatbotChecksum = "sha256:bbf3d3278625e7f922456d3f8a26ac15ec086e2e6e0bdab2e7ee9fcfe5ae453e"
+	ChatbotChecksum = "sha256:0abb3b8b54bcc6066621df435c714da365f2a2e356b6fac6912f0a05f3465d9a"
 )
 
 type chatCollection struct {
@@ -45,6 +46,9 @@ func chatbotCollections(users, groups string) []chatCollection {
 		{pbadapter.CollectionChatTokens, []core.Field{
 			text("token_hash", 128, true), text("purpose", 20, true), text("platform", 40, true), text("external_id", 200, true), text("chat_id", 200, false), text("group_id", 64, false), text("display_name", 120, false), &core.DateField{Name: "expires_at", Required: true}, &core.DateField{Name: "used_at"},
 		}, map[string]string{"idx_chat_tokens_hash": "token_hash"}},
+		{pbadapter.CollectionChatRemovals, []core.Field{
+			group(), text("user_id", 64, true),
+		}, map[string]string{"idx_chat_removals_member": "user_id, `group`"}},
 		{pbadapter.CollectionChatEvents, []core.Field{
 			text("platform", 40, true), text("event_id", 200, true),
 		}, map[string]string{"idx_chat_events_event": "platform, event_id"}},
@@ -81,7 +85,7 @@ func chatbot() Migration {
 					return fmt.Errorf("create %s: %w", spec.name, err)
 				}
 			}
-			return nil
+			return backfillChatRemovals(app)
 		},
 		Verify: func(app core.App) error {
 			for _, spec := range chatbotCollections("", "") {
@@ -98,4 +102,24 @@ func chatbot() Migration {
 			return nil
 		},
 	}
+}
+
+// backfillChatRemovals records the members removed before chats existed, from
+// the audit trail, so linking a chat account cannot bring them back.
+func backfillChatRemovals(app core.App) error {
+	removals, err := app.FindRecordsByFilter(pbadapter.CollectionAuditLogs, "action='member.removed' && outcome='success' && group!=''", "", 0, 0)
+	if err != nil {
+		return fmt.Errorf("read member removals: %w", err)
+	}
+	repository := &pbadapter.ChatRepo{Repository: &pbadapter.Repository{App: app}}
+	for _, removal := range removals {
+		groupID, userID := removal.GetString("group"), removal.GetString("resource_id")
+		if _, err := app.FindRecordById(pbadapter.CollectionGroups, groupID); err != nil || userID == "" {
+			continue
+		}
+		if err := repository.MarkRemoved(context.Background(), groupID, userID); err != nil {
+			return fmt.Errorf("record member removal: %w", err)
+		}
+	}
+	return nil
 }
