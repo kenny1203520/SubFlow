@@ -249,15 +249,25 @@ func (p *importPlanner) fingerprint(row importRow) string {
 
 func (s *Service) importedRecordExists(ctx context.Context, record domain.ImportRecord) (bool, error) {
 	var err error
+	live := true
 	if record.Kind == importKindSettlement {
-		_, err = s.Stores.Settlements.Get(ctx, record.RecordID)
+		var settlement *domain.Settlement
+		if settlement, err = s.Stores.Settlements.Get(ctx, record.RecordID); err == nil {
+			live = settlementCounts(*settlement)
+		}
 	} else {
 		_, err = s.Stores.Expenses.Get(ctx, record.RecordID)
 	}
 	if errors.Is(err, domain.ErrNotFound) {
 		return false, nil
 	}
-	return err == nil, err
+	return err == nil && live, err
+}
+
+// settlementCounts reports whether a settlement still stands for a repayment:
+// one awaiting approval does, a rejected, voided or withdrawn one does not.
+func settlementCounts(value domain.Settlement) bool {
+	return domain.SettlementIsEffective(value) || value.Status == "pending"
 }
 
 func (p *importPlanner) settlement(row importRow, date time.Time, amount int64, currency domain.Currency) (*domain.Settlement, string) {

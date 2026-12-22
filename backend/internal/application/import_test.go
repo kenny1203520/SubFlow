@@ -517,3 +517,27 @@ func TestImportRecognisesRowsAfterTheDefaultsChange(t *testing.T) {
 		}
 	}
 }
+
+func TestImportAllowsSettlementsThatNoLongerCount(t *testing.T) {
+	for status, again := range map[string]bool{"confirmed": false, "pending": false, "rejected": true, "voided": true, "withdrawn": true} {
+		t.Run(status, func(t *testing.T) {
+			f := newSharesFixture(t)
+			data := subflowSettlements("Settlement,2026-08-01,,50.00,TWD,," + payerName + " → " + otherName + ",,,")
+			if _, err := f.commit(t, f.payer, data, application.ImportOptions{}); err != nil {
+				t.Fatal(err)
+			}
+			records, err := f.app.FindRecordsByFilter("settlements", "", "", 0, 0, nil)
+			if err != nil || len(records) != 1 {
+				t.Fatalf("settlements = %d, %v", len(records), err)
+			}
+			records[0].Set("status", status)
+			if err := f.app.Save(records[0]); err != nil {
+				t.Fatal(err)
+			}
+			preview := f.preview(t, data, application.ImportOptions{})
+			if got := preview.Counts.Settlements == 1; got != again {
+				t.Fatalf("importable again = %v, want %v: %+v", got, again, preview.Rows[0])
+			}
+		})
+	}
+}
