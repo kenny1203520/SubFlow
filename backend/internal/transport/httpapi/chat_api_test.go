@@ -182,6 +182,7 @@ func TestChatEndpoints(t *testing.T) {
 		t.Fatalf("code = %+v", issued)
 	}
 	c.webhook(chatSecret, "6", "ann", issued.Command, http.StatusOK)
+	c.webhook(chatSecret, "7", "ann", issued.Command+" confirm", http.StatusOK)
 	for range 4 {
 		c.call(http.MethodPost, codes, "", auth, http.StatusCreated)
 	}

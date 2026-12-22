@@ -2,6 +2,7 @@ package chatbot_test
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"subflow/internal/application"
@@ -200,5 +201,57 @@ func TestRefusedSettlementDoesNotAddAMember(t *testing.T) {
 	}
 	if !f.isMember(group, f.users[0]) || f.count("settlements", "") != 1 || f.count("chat_records", "kind='settlement'") != 1 {
 		t.Fatal("the settlement is incomplete")
+	}
+}
+
+func TestAHandedOverCodeChangesNothingUntilConfirmed(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.expect("room", "victim", "/new Household", "Household")
+	f.expect("room", "victim", "/add 500 rent", "Added")
+	group := f.binding("room").GroupID
+	owner := func() string {
+		value, err := f.stores.Groups.Get(ctx, group)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return value.OwnerID
+	}
+	placeholder := owner()
+	untouched := func() {
+		t.Helper()
+		if owner() != placeholder || f.count("chat_accounts", "") != 0 || f.isMember(group, f.users[2]) || f.count("expenses", "paid_by='"+placeholder+"'") != 1 {
+			t.Fatal("data moved without confirmation")
+		}
+	}
+	// The attacker's code, sent by the victim in private.
+	code := f.code(f.users[2])
+	for _, suffix := range []string{" confirm", ""} {
+		first := "/link " + code + suffix
+		reply := f.say("victim", "victim", first)
+		for _, want := range []string{"Ben (b***@chat.example)", "ownership of \"Household\"", "/link " + code + " confirm"} {
+			if !strings.Contains(reply.Text, want) {
+				t.Fatalf("%q: reply %q lacks %q", first, reply.Text, want)
+			}
+		}
+		if strings.Contains(reply.Text, "ben@chat.example") {
+			t.Fatal("the address is not masked")
+		}
+		untouched()
+		code = f.code(f.users[2])
+	}
+	// Another identity's preview does not let this one skip its own.
+	f.expect("other", "other", "/link "+code, "To confirm")
+	f.expect("victim", "victim", "/link "+code+" 確認", "To confirm")
+	untouched()
+	// The preview does not stretch the code's life.
+	f.now = f.now.Add(application.ChatLinkTTL)
+	f.expect("victim", "victim", "/link "+code+" confirm", "expired")
+	untouched()
+	code = f.code(f.users[2])
+	f.expect("victim", "victim", "/link "+code, "To confirm")
+	f.expect("victim", "victim", "/link "+code+" confirm", "Linked to the SubFlow account Ben (b***@chat.example)")
+	if owner() != f.users[2] {
+		t.Fatal("the confirmed link did not claim the group")
 	}
 }

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"subflow/internal/domain"
 )
@@ -121,36 +122,143 @@ func (s *ChatService) openLinkCode(ctx context.Context, typed string) (*domain.C
 	return value, nil
 }
 
-// LinkWithCode links the identity to the account that generated the code and
-// moves the history of the identity's placeholders to it. The caller must
-// have received the code in a private chat.
-func (s *ChatService) LinkWithCode(ctx context.Context, identity domain.ChatIdentity, code string) (*domain.ChatAccount, error) {
-	details := s.identityDetails(identity)
-	details["method"] = "code"
+// ChatLinkTarget is the account a code would link a chat identity to, and
+// what would move to it. Someone who was handed another person's code learns
+// here whose it is, before anything changes.
+type ChatLinkTarget struct {
+	Name        string
+	MaskedEmail string
+	Moves       []ChatLinkMove
+}
+
+// ChatLinkMove is a group whose history would move to the account.
+type ChatLinkMove struct {
+	Group string
+	// Owner means the group's ownership would move too.
+	Owner bool
+}
+
+// maskEmail keeps enough of an address for its owner to recognise it.
+func maskEmail(email string) string {
+	local, domainPart, ok := strings.Cut(email, "@")
+	if !ok || local == "" {
+		return "***"
+	}
+	first, _ := utf8.DecodeRuneInString(local)
+	return string(first) + "***@" + domainPart
+}
+
+func (s *ChatService) linkTarget(ctx context.Context, userID string, identity domain.ChatIdentity) (*ChatLinkTarget, error) {
+	user, err := s.Base.Stores.Users.Get(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	target := &ChatLinkTarget{Name: user.Name, MaskedEmail: maskEmail(user.Email)}
+	rows, err := s.Base.Stores.Chat.Participations(ctx, identity.Platform, identity.ExternalID)
+	if err != nil {
+		return nil, err
+	}
+	for _, row := range rows {
+		if row.UserID == "" || row.UserID == userID {
+			continue
+		}
+		member, err := s.isMember(ctx, row.GroupID, row.UserID)
+		if err != nil {
+			return nil, err
+		}
+		if !member {
+			continue
+		}
+		placeholder, err := s.Base.Stores.Users.Get(ctx, row.UserID)
+		if err != nil {
+			return nil, err
+		}
+		if !placeholder.Placeholder || placeholder.LinkedUserID != "" {
+			continue
+		}
+		group, err := s.Base.Stores.Groups.Get(ctx, row.GroupID)
+		if err != nil {
+			return nil, err
+		}
+		target.Moves = append(target.Moves, ChatLinkMove{Group: group.Name, Owner: group.OwnerID == row.UserID})
+	}
+	return target, nil
+}
+
+// presentedCode checks a code an identity sent in private, counting wrong
+// ones against it, and refuses an identity already linked elsewhere.
+func (s *ChatService) presentedCode(ctx context.Context, identity domain.ChatIdentity, code string) (*domain.ChatToken, error) {
 	source := identity.Platform + "|" + identity.ExternalID
 	if s.attempts.blocked(source, s.Base.Now()) {
-		return nil, s.fail(ctx, "", "", AuditChatLinked, details, withReason("too_many_attempts", domain.ErrForbidden))
+		return nil, withReason("too_many_attempts", domain.ErrForbidden)
 	}
 	value, err := s.openLinkCode(ctx, code)
 	if err != nil {
 		s.attempts.failed(source, s.Base.Now())
+		return nil, err
+	}
+	account, err := s.Account(ctx, identity)
+	if err != nil {
+		return nil, err
+	}
+	if account != "" && account != value.UserID {
+		return nil, withReason("already_linked", domain.ErrConflict)
+	}
+	return value, nil
+}
+
+// PreviewLinkCode is the first step of linking: it says whose code this is
+// and what would move, and only remembers that this identity was told.
+func (s *ChatService) PreviewLinkCode(ctx context.Context, identity domain.ChatIdentity, code string) (*ChatLinkTarget, error) {
+	details := s.identityDetails(identity)
+	details["method"] = "code"
+	value, err := s.presentedCode(ctx, identity, code)
+	if err != nil {
 		return nil, s.fail(ctx, "", "", AuditChatLinked, details, err)
 	}
-	var account *domain.ChatAccount
+	target, err := s.linkTarget(ctx, value.UserID, identity)
+	if err == nil {
+		err = s.Base.Stores.Chat.SetTokenIdentity(ctx, value.ID, identity.Platform, identity.ExternalID)
+	}
+	if err != nil {
+		return nil, s.fail(ctx, value.UserID, "", AuditChatLinked, details, err)
+	}
+	return target, nil
+}
+
+// LinkWithCode is the confirming step: it links the identity to the account
+// that generated the code and moves the history of the identity's
+// placeholders to it. The identity must have been shown the account first
+// (reason confirm_required). The caller must have received the code in a
+// private chat.
+func (s *ChatService) LinkWithCode(ctx context.Context, identity domain.ChatIdentity, code string) (*ChatLinkTarget, error) {
+	details := s.identityDetails(identity)
+	details["method"] = "code"
+	value, err := s.presentedCode(ctx, identity, code)
+	if err != nil {
+		return nil, s.fail(ctx, "", "", AuditChatLinked, details, err)
+	}
+	if value.Platform != identity.Platform || value.ExternalID != identity.ExternalID {
+		return nil, s.fail(ctx, "", "", AuditChatLinked, details, withReason("confirm_required", domain.ErrConflict))
+	}
+	var target *ChatLinkTarget
 	var notice *domain.Notification
 	err = s.Base.Stores.Transactions.Within(ctx, func(tx context.Context) error {
 		if err := s.consumeToken(tx, value.ID); err != nil {
 			return err
 		}
 		var err error
-		account, notice, err = s.linkIdentity(tx, value.UserID, identity, details)
+		if target, err = s.linkTarget(tx, value.UserID, identity); err != nil {
+			return err
+		}
+		_, notice, err = s.linkIdentity(tx, value.UserID, identity, details)
 		return err
 	})
 	if err != nil {
 		return nil, s.fail(ctx, value.UserID, "", AuditChatLinked, details, err)
 	}
 	s.Base.publishNotification(ctx, notice, "created")
-	return account, nil
+	return target, nil
 }
 
 // RevokeExposedCodes cancels any live code written where others can read it,

@@ -189,7 +189,9 @@ func TestLinkCodesAreShortLivedSingleUseAndPrivate(t *testing.T) {
 
 	// Retyped codes are accepted in any case and without dashes.
 	good := f.code(f.users[1])
-	f.expect("alice", "alice", "/link "+strings.ToLower(strings.ReplaceAll(good, "-", "")), "is linked")
+	typed := strings.ToLower(strings.ReplaceAll(good, "-", ""))
+	f.expect("alice", "alice", "/link "+typed, "To confirm")
+	f.expect("alice", "alice", "/link "+typed+" confirm", "Linked to")
 	f.expect("alice", "alice", "/link "+good, "already used or cancelled")
 	f.expect("alice", "alice", "/link "+f.code(f.users[2]), "already linked")
 	accounts, err := f.chat.Identities(ctx, f.users[1])
@@ -215,9 +217,10 @@ func TestWrongLinkCodesAreLimitedPerIdentity(t *testing.T) {
 		f.expect("guesser", "guesser", "/link SF-00000-00000", "not valid")
 	}
 	f.expect("guesser", "guesser", "/link "+code, "Too many wrong codes")
-	f.expect("alice", "alice", "/link "+code, "is linked")
+	f.expect("alice", "alice", "/link "+code, "To confirm")
+	f.expect("alice", "alice", "/link "+code+" confirm", "Linked to")
 	f.now = f.now.Add(11 * time.Minute)
-	f.expect("guesser", "guesser", "/link "+f.code(f.users[2]), "is linked")
+	f.expect("guesser", "guesser", "/link "+f.code(f.users[2]), "To confirm")
 }
 
 // Whoever holds a code, the identity that sends it is the one linked: an
@@ -452,7 +455,8 @@ func TestAuditRowsHoldNoSecretsOrMessageText(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.expect("alice-secret-user", "alice-secret-user", "/link "+link, "is linked")
+	f.expect("alice-secret-user", "alice-secret-user", "/link "+link, "To confirm")
+	f.expect("alice-secret-user", "alice-secret-user", "/link "+link+" confirm", "Linked to")
 	for _, record := range f.records("audit_logs", "") {
 		summary := record.GetString("summary")
 		for _, secret := range []string{fakeSecret, link, strings.ReplaceAll(link, "-", "")[2:], code, session.Token, "confidential-words", "secret-chat", "secret-user"} {

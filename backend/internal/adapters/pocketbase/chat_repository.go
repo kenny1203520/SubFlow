@@ -314,6 +314,11 @@ func (r *ChatRepo) CreateToken(ctx context.Context, value *domain.ChatToken) err
 	return err
 }
 
+func (r *ChatRepo) SetTokenIdentity(ctx context.Context, id, platform, externalID string) error {
+	_, err := r.save(ctx, CollectionChatTokens, id, map[string]any{"platform": platform, "external_id": externalID})
+	return err
+}
+
 func (r *ChatRepo) RevokeTokens(ctx context.Context, purpose, userID string, at time.Time) error {
 	records, err := r.all(ctx, CollectionChatTokens, "purpose={:purpose} && user_id={:user} && used_at=''", "", dbx.Params{"purpose": purpose, "user": userID})
 	if err != nil {

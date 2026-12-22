@@ -58,6 +58,8 @@ type ChatRecordRepository interface {
 
 type ChatTokenRepository interface {
 	CreateToken(context.Context, *domain.ChatToken) error
+	// SetTokenIdentity remembers which chat identity was shown a linking code.
+	SetTokenIdentity(ctx context.Context, id, platform, externalID string) error
 	// RevokeTokens marks a user's unused tokens of one purpose as used.
 	RevokeTokens(ctx context.Context, purpose, userID string, at time.Time) error
 	TokenByHash(ctx context.Context, hash string) (*domain.ChatToken, error)

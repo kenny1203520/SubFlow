@@ -200,7 +200,9 @@ func (f *fixture) code(account string) string {
 
 func (f *fixture) link(user, account string) {
 	f.t.Helper()
-	f.expect(user, user, "/link "+f.code(account), "is linked")
+	code := f.code(account)
+	f.expect(user, user, "/link "+code, "To confirm")
+	f.expect(user, user, "/link "+code+" confirm", "Linked to")
 }
 
 // ref returns the short reference of the expense with the title.

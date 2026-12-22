@@ -53,13 +53,17 @@ func errorReply(i *Invocation, err error) Reply {
 // messages holds {zh-TW, en} pairs.
 var messages = map[string][2]string{
 	"help": {
-		"SubFlow 分帳指令\n/new 名稱 [幣別] 開團\n/bind 群組名稱 綁定既有群組\n/add 金額 [幣別] 品項 [@成員] 記帳\n/list 最近明細\n/edit 代號 [金額] [品項] 修改\n/delete 代號 刪除\n/balance 查餘額\n/settle 結算建議\n/paid 金額 成員 記錄還款\n/web 開啟網頁\n/link 代碼 連結 SubFlow 帳號，代碼在網頁產生，僅限私訊（/unlink 取消）\n/unbind 解除綁定\n/push on|off 新紀錄通知\n中文指令亦可：記帳、餘額、結算、還款、明細、修改、刪除、開團、網頁、說明",
-		"SubFlow commands\n/new name [CUR] - open a group\n/bind group name - bind an existing group\n/add amount [CUR] title [@member] - add an expense\n/list - recent expenses\n/edit ref [amount] [title]\n/delete ref\n/balance\n/settle - suggested repayments\n/paid amount member - record a repayment\n/web - open the web page\n/link code - link your SubFlow account; get the code on the web, private chat only (/unlink)\n/unbind\n/push on|off - new record notices",
+		"SubFlow 分帳指令\n/new 名稱 [幣別] 開團\n/bind 群組名稱 綁定既有群組\n/add 金額 [幣別] 品項 [@成員] 記帳\n/list 最近明細\n/edit 代號 [金額] [品項] 修改\n/delete 代號 刪除\n/balance 查餘額\n/settle 結算建議\n/paid 金額 成員 記錄還款\n/web 開啟網頁\n/link 代碼 連結 SubFlow 帳號：代碼在網頁產生、僅限私訊，核對帳號後輸入 /link 代碼 confirm（/unlink 取消）\n/unbind 解除綁定\n/push on|off 新紀錄通知\n中文指令亦可：記帳、餘額、結算、還款、明細、修改、刪除、開團、網頁、說明",
+		"SubFlow commands\n/new name [CUR] - open a group\n/bind group name - bind an existing group\n/add amount [CUR] title [@member] - add an expense\n/list - recent expenses\n/edit ref [amount] [title]\n/delete ref\n/balance\n/settle - suggested repayments\n/paid amount member - record a repayment\n/web - open the web page\n/link code - link your SubFlow account: get the code on the web, send it in a private chat, check the account, then /link code confirm (/unlink)\n/unbind\n/push on|off - new record notices",
 	},
 	"private_only":     {"為了保護你的帳號，請私訊我輸入 %s。", "To protect your account, send me %s in a private chat."},
-	"link_help":        {"請登入 SubFlow 網頁，在聊天帳號設定產生連結代碼，再私訊我：/link 代碼", "Sign in to SubFlow on the web, create a linking code under chat accounts, then send me: /link CODE"},
+	"link_help":        {"請登入 SubFlow 網頁，在聊天帳號設定產生連結代碼，再私訊我：/link 代碼。我會先顯示帳號讓你核對。", "Sign in to SubFlow on the web, create a linking code under chat accounts, then send me: /link CODE. I show you the account to check first."},
 	"link_private":     {"請私訊我輸入 /link 代碼。不要在群組貼出代碼。", "Send me /link CODE in a private chat. Never post the code in a group."},
-	"linked":           {"已連結你的 SubFlow 帳號。", "Your SubFlow account is linked."},
+	"linked":           {"已連結 SubFlow 帳號 %s（%s）。", "Linked to the SubFlow account %s (%s)."},
+	"link_preview":     {"即將把你的聊天身分連結到 SubFlow 帳號：%s（%s）。\n只有這是你自己的帳號才可確認；如果代碼是別人給你的，請不要確認。", "This links your chat identity to the SubFlow account %s (%s).\nConfirm only if the account is yours; do not confirm a code someone else gave you."},
+	"link_moves":       {"・你在「%s」的紀錄會移到該帳號", "- your history in \"%s\" moves to that account"},
+	"link_moves_owner": {"・「%s」的擁有權和你的紀錄會移到該帳號", "- ownership of \"%s\" and your history move to that account"},
+	"link_confirm":     {"確認請輸入：/link %s confirm", "To confirm, send: /link %s confirm"},
 	"code_exposed":     {"這組連結代碼已被群組成員看到，為了安全已作廢。請在網頁重新產生，並私訊給我。", "That linking code was visible to the group, so it has been cancelled. Create a new one and send it to me privately."},
 	"code_invalid":     {"連結代碼不正確。", "That linking code is not valid."},
 	"token_used":       {"這組代碼已使用或已作廢，請重新產生。", "That code was already used or cancelled. Create a new one."},

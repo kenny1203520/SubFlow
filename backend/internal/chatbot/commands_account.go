@@ -27,10 +27,7 @@ func accountCommands(facade Facade) []Command {
 				if len(i.Args) == 0 {
 					return i.say("link_help"), nil
 				}
-				if _, err := facade.LinkWithCode(ctx, i.Identity, strings.Join(i.Args, "")); err != nil {
-					return Reply{}, err
-				}
-				return i.say("linked"), nil
+				return linkAccount(ctx, facade, i)
 			}},
 		command{"unlink", Aliases{ZH: []string{"取消連結"}, EN: []string{"unlink"}}, Requirement{Account: true, Writes: true},
 			func(ctx context.Context, i *Invocation) (Reply, error) {
@@ -42,6 +39,39 @@ func accountCommands(facade Facade) []Command {
 		command{"web", Aliases{ZH: []string{"網頁", "開啟網頁"}, EN: []string{"web", "open"}}, Requirement{Writes: true},
 			func(ctx context.Context, i *Invocation) (Reply, error) { return openWeb(ctx, facade, i) }},
 	}
+}
+
+// linkAccount reads "<code> [confirm]". Without confirm, or before this
+// identity has been shown the account, it only says whose code it is.
+func linkAccount(ctx context.Context, facade Facade, i *Invocation) (Reply, error) {
+	args, confirmed := i.Args, false
+	if last := len(args) - 1; last > 0 && (strings.EqualFold(args[last], "confirm") || args[last] == "確認") {
+		args, confirmed = args[:last], true
+	}
+	code := strings.Join(args, "")
+	if confirmed {
+		target, err := facade.LinkWithCode(ctx, i.Identity, code)
+		if err == nil {
+			return i.say("linked", target.Name, target.MaskedEmail), nil
+		}
+		if application.FailureReason(err) != "confirm_required" {
+			return Reply{}, err
+		}
+	}
+	target, err := facade.PreviewLinkCode(ctx, i.Identity, code)
+	if err != nil {
+		return Reply{}, err
+	}
+	lines := []string{i.text("link_preview", target.Name, target.MaskedEmail)}
+	for _, move := range target.Moves {
+		key := "link_moves"
+		if move.Owner {
+			key = "link_moves_owner"
+		}
+		lines = append(lines, i.text(key, move.Group))
+	}
+	lines = append(lines, i.text("link_confirm", code))
+	return Reply{Text: strings.Join(lines, "\n")}, nil
 }
 
 // openWeb offers the web page of this chat's group, or in a private chat of
