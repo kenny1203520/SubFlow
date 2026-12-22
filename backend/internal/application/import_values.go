@@ -3,11 +3,16 @@ package application
 import (
 	"math"
 	"math/big"
+	"regexp"
 	"strings"
 	"time"
 
 	"subflow/internal/domain"
 )
+
+// decimalPattern allows commas only as well-formed thousands separators, so a
+// decimal comma such as "12,50" is refused instead of read as 1,250.
+var decimalPattern = regexp.MustCompile(`^([1-9][0-9]{0,2}(,[0-9]{3})+|[0-9]+)(\.[0-9]*)?$`)
 
 var importDateLayouts = []string{"2006-01-02", "2006/1/2", "2006-1-2"}
 
@@ -25,18 +30,16 @@ func parseImportDate(value string, location *time.Location) (time.Time, bool) {
 // parseDecimal converts a plain decimal such as "1,234.50" into an integer
 // scaled by 10^digits. More precision than that is an error, never rounded.
 func parseDecimal(value string, digits int) (int64, bool) {
+	if !decimalPattern.MatchString(value) {
+		return 0, false
+	}
 	value = strings.ReplaceAll(value, ",", "")
 	whole, fraction, _ := strings.Cut(value, ".")
 	fraction = strings.TrimRight(fraction, "0")
-	if whole == "" || len(fraction) > digits {
+	if len(fraction) > digits {
 		return 0, false
 	}
 	text := whole + fraction + strings.Repeat("0", digits-len(fraction))
-	for _, r := range text {
-		if r < '0' || r > '9' {
-			return 0, false
-		}
-	}
 	number, ok := new(big.Int).SetString(text, 10)
 	if !ok || !number.IsInt64() || number.Int64() > math.MaxInt64/100 {
 		return 0, false

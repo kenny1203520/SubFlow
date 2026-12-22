@@ -201,6 +201,8 @@ func (p *importPlanner) plan(ctx context.Context, row importRow, plan *importPla
 	if len(problems) > 0 {
 		return fail(problems...)
 	}
+	// Show what will be stored, not what the cell said.
+	result.preview.Amount = formatAmount(amount, currency)
 
 	result.fingerprint = p.fingerprint(row, date, amount, currency)
 	if record, ok := p.existing[result.fingerprint]; ok {

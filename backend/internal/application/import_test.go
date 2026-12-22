@@ -457,3 +457,23 @@ func TestImportReadsOlderExportsOfCurrenciesWithoutTwoDecimals(t *testing.T) {
 		t.Fatalf("expense = %+v", value)
 	}
 }
+
+func TestImportRefusesDecimalCommas(t *testing.T) {
+	f := newSharesFixture(t)
+	for _, amount := range []string{"12,50", "1,00", "1,2345", "0,500", ",500", "1,000,00", "12,5.0"} {
+		data := genericHeader + "2026-08-01,A,\"" + amount + "\",TWD,,,,,,\n"
+		preview := f.preview(t, data, genericOptions())
+		if preview.CanCommit || !slices.Contains(preview.Rows[0].Errors, "invalid_amount") || preview.Rows[0].Amount != amount {
+			t.Errorf("amount %q = %+v", amount, preview.Rows[0])
+		}
+	}
+	// Splits are read by the same rule.
+	data := genericHeader + "2026-08-01,A,20,TWD,,\"" + payerName + ":7,50; " + otherName + ":12,50\",amount,,,\n"
+	if preview := f.preview(t, data, genericOptions()); preview.CanCommit {
+		t.Errorf("split with decimal commas = %+v", preview.Rows[0])
+	}
+	preview := f.preview(t, genericHeader+"2026-08-01,A,\"1,234,567.5\",TWD,,,,,,\n", genericOptions())
+	if !preview.CanCommit || preview.Rows[0].Amount != "1234567.50" {
+		t.Fatalf("grouped amount = %+v", preview.Rows[0])
+	}
+}
