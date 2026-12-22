@@ -105,6 +105,22 @@ func (r *importMemberResolver) decide(name, key string) *ImportMember {
 	return member
 }
 
+// peek returns the member a name stands for, or "" when there is none yet,
+// without listing the name or planning a new member.
+func (r *importMemberResolver) peek(name string) string {
+	key := nameKey(name)
+	if choice := r.choices[key]; choice != "" {
+		if r.members[choice] {
+			return choice
+		}
+		return ""
+	}
+	if len(r.byName[key]) == 1 {
+		return r.byName[key][0]
+	}
+	return ""
+}
+
 // allowed is every id a split may name.
 func (r *importMemberResolver) allowed() []string {
 	ids := make([]string, 0, len(r.members)+r.created)

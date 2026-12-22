@@ -15,7 +15,7 @@ export function useImportWizard(groupId: () => string) {
   const workspace = useWorkspaceStore()
   const { tr } = useI18n()
   const file = ref<File>()
-  const options = reactive<ImportOptions>({ mapping: {}, members: {}, categories: {} })
+  const options = reactive<ImportOptions>({ mapping: {}, members: {}, categories: {}, includeRows: [] })
   const preview = ref<ImportPreview>()
   const result = ref<ImportResult>()
   const error = ref('')
@@ -31,7 +31,7 @@ export function useImportWizard(groupId: () => string) {
     result.value = undefined
     error.value = ''
     busy.value = false
-    Object.assign(options, { preset: undefined, mapping: {}, members: {}, categories: {}, defaultSplitMode: undefined, fileHash: undefined })
+    Object.assign(options, { preset: undefined, mapping: {}, members: {}, categories: {}, includeRows: [], defaultSplitMode: undefined, fileHash: undefined })
   }
 
   function choose(next?: File) {

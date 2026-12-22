@@ -19,6 +19,9 @@ const (
 	ImportStatusError     = "error"
 	ImportStatusDuplicate = "duplicate"
 	ImportStatusSkipped   = "skipped"
+	// ImportStatusPossibleDuplicate marks a row that resembles an existing
+	// record. It is left out unless the user includes it.
+	ImportStatusPossibleDuplicate = "possible_duplicate"
 
 	maxImportTitle = 160
 	maxImportNotes = 4000
@@ -32,6 +35,8 @@ type ImportOptions struct {
 	Categories       map[string]string `json:"categories,omitempty"` // file name to category id or ""
 	DefaultCurrency  domain.Currency   `json:"defaultCurrency,omitempty"`
 	DefaultSplitMode domain.SplitMode  `json:"defaultSplitMode,omitempty"`
+	// IncludeRows are the lines of possible duplicates to import anyway.
+	IncludeRows []int `json:"includeRows,omitempty"`
 	// FileHash is the hash the preview returned; a commit must echo it.
 	FileHash string `json:"fileHash,omitempty"`
 }
@@ -50,6 +55,8 @@ type ImportRowPreview struct {
 	Participants string   `json:"participants,omitempty"`
 	Errors       []string `json:"errors,omitempty"`
 	Warnings     []string `json:"warnings,omitempty"`
+	// PossibleDuplicate stays set once the user has included the row.
+	PossibleDuplicate bool `json:"possibleDuplicate,omitempty"`
 }
 
 type plannedRow struct {
@@ -80,6 +87,19 @@ type importPlanner struct {
 	categories *importCategoryResolver
 	existing   map[string]domain.ImportRecord
 	seen       map[string]int
+	ledger     *importLedger
+}
+
+// importCandidate is a row after its own values have been read, before it is
+// compared with the ledger and resolved against the group.
+type importCandidate struct {
+	row      importRow
+	result   plannedRow
+	date     time.Time
+	amount   int64
+	currency domain.Currency
+	digits   int // decimals the row's amounts are written with
+	decided  bool
 }
 
 func (s *Service) planImport(ctx context.Context, userID, groupID string, data []byte, options ImportOptions) (*importPlan, error) {
@@ -96,8 +116,16 @@ func (s *Service) planImport(ctx context.Context, userID, groupID string, data [
 		return nil, err
 	}
 	plan := &importPlan{sheet: sheet, rows: make([]plannedRow, 0, len(sheet.rows))}
-	for _, row := range sheet.rows {
-		planned, err := planner.plan(ctx, row, plan)
+	// Rows already imported claim their records first, so that no other row is
+	// reported as resembling them.
+	candidates := make([]importCandidate, len(sheet.rows))
+	for i, row := range sheet.rows {
+		if candidates[i], err = planner.read(ctx, row, plan); err != nil {
+			return nil, err
+		}
+	}
+	for _, candidate := range candidates {
+		planned, err := planner.plan(ctx, candidate)
 		if err != nil {
 			return nil, err
 		}
@@ -152,21 +180,30 @@ func (s *Service) newImportPlanner(ctx context.Context, userID, groupID string, 
 	for _, record := range imported {
 		p.existing[record.Fingerprint] = record
 	}
+	if p.ledger, err = s.loadImportLedger(ctx, p.group, p.location); err != nil {
+		return nil, err
+	}
 	return p, nil
 }
 
-// plan turns one row into a preview and, when it is valid, the record to
-// write. Only infrastructure failures are returned as errors.
-func (p *importPlanner) plan(ctx context.Context, row importRow, plan *importPlan) (plannedRow, error) {
+func (c importCandidate) fail(codes ...string) (plannedRow, error) {
+	c.result.preview.Status, c.result.preview.Errors = ImportStatusError, codes
+	c.result.expense, c.result.settlement = nil, nil
+	return c.result, nil
+}
+
+// read parses a row's own values and recognises rows imported before. Only
+// infrastructure failures are returned as errors.
+func (p *importPlanner) read(ctx context.Context, row importRow, plan *importPlan) (importCandidate, error) {
 	result := plannedRow{preview: ImportRowPreview{Line: row.line, Kind: row.kind, Status: ImportStatusReady, Date: row.date, Title: row.title, Amount: row.amount, Currency: strings.ToUpper(row.currency), Payer: row.payer, Receiver: row.receiver, Participants: row.participants}}
+	candidate := importCandidate{row: row}
+	decided := func() (importCandidate, error) {
+		candidate.result, candidate.decided = result, true
+		return candidate, nil
+	}
 	if row.skipped != "" {
 		result.preview.Status, result.preview.Warnings = ImportStatusSkipped, []string{row.skipped}
-		return result, nil
-	}
-	fail := func(codes ...string) (plannedRow, error) {
-		result.preview.Status, result.preview.Errors = ImportStatusError, codes
-		result.expense, result.settlement = nil, nil
-		return result, nil
+		return decided()
 	}
 
 	currency := domain.Currency(strings.ToUpper(row.currency))
@@ -196,7 +233,8 @@ func (p *importPlanner) plan(ctx context.Context, row importRow, plan *importPla
 		problems = append(problems, "notes_too_long")
 	}
 	if len(problems) > 0 {
-		return fail(problems...)
+		result.preview.Status, result.preview.Errors = ImportStatusError, problems
+		return decided()
 	}
 	// Show what will be stored, not what the cell said.
 	result.preview.Amount = formatAmount(amount, currency)
@@ -208,33 +246,65 @@ func (p *importPlanner) plan(ctx context.Context, row importRow, plan *importPla
 	if record, ok := p.existing[result.fingerprint]; ok {
 		live, err := p.service.importedRecordExists(ctx, record)
 		if err != nil {
-			return result, err
+			return candidate, err
 		}
 		if live {
 			result.preview.Status = ImportStatusDuplicate
-			return result, nil
+			p.ledger.claim(record.RecordID)
+			return decided()
 		}
 		plan.stale = append(plan.stale, record.ID)
 	}
+	candidate.result, candidate.date, candidate.amount, candidate.currency, candidate.digits = result, date, amount, currency, textDigits
+	return candidate, nil
+}
 
-	if row.kind == importKindSettlement {
-		settlement, problem := p.settlement(row, date, amount, currency)
-		if problem != "" {
-			return fail(problem)
+// plan turns a row into a preview and, when it is to be imported, the record
+// to write.
+func (p *importPlanner) plan(ctx context.Context, c importCandidate) (plannedRow, error) {
+	if c.decided {
+		return c.result, nil
+	}
+	if p.resemblesExisting(c) {
+		c.result.preview.PossibleDuplicate = true
+		c.result.preview.Warnings = append(c.result.preview.Warnings, "possible_duplicate")
+		if !slices.Contains(p.options.IncludeRows, c.row.line) {
+			c.result.preview.Status = ImportStatusPossibleDuplicate
+			return c.result, nil
 		}
-		result.settlement = settlement
-		return result, nil
 	}
-	expense, warnings, problem, err := p.expense(ctx, row, date, amount, currency, textDigits)
+	if c.row.kind == importKindSettlement {
+		settlement, problem := p.settlement(c.row, c.date, c.amount, c.currency)
+		if problem != "" {
+			return c.fail(problem)
+		}
+		c.result.settlement = settlement
+		return c.result, nil
+	}
+	expense, warnings, problem, err := p.expense(ctx, c.row, c.date, c.amount, c.currency, c.digits)
 	if err != nil {
-		return result, err
+		return c.result, err
 	}
-	result.preview.Warnings = append(result.preview.Warnings, warnings...)
+	c.result.preview.Warnings = append(c.result.preview.Warnings, warnings...)
 	if problem != "" {
-		return fail(problem)
+		return c.fail(problem)
 	}
-	result.expense = expense
-	return result, nil
+	c.result.expense = expense
+	return c.result, nil
+}
+
+func (p *importPlanner) resemblesExisting(c importCandidate) bool {
+	party := func(name string) ledgerParty { return ledgerParty{id: p.members.peek(name), name: name} }
+	key := ledgerKey{kind: c.row.kind, date: c.date.In(p.location).Format(time.DateOnly), amount: c.amount, currency: c.currency}
+	if c.row.kind == importKindSettlement {
+		return p.ledger.take(key, party(c.row.payer), party(c.row.receiver))
+	}
+	key.title = ledgerText(c.row.title)
+	// A row without a payer is paid by the importer, as planned below.
+	if c.row.payer == "" {
+		return p.ledger.take(key, ledgerParty{id: p.userID})
+	}
+	return p.ledger.take(key, party(c.row.payer))
 }
 
 // fingerprint identifies a row by the text of its cells, so choosing another

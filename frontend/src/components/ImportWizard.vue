@@ -11,7 +11,7 @@ import { importFields, type ImportMember, type ImportRow } from '../imports/type
 import BaseDialog from './BaseDialog.vue'
 
 const shownRows = 200
-const statusKeys: Record<ImportRow['status'], TranslationKey> = { error: 'importStatusError', ready: 'importStatusReady', duplicate: 'importStatusDuplicate', skipped: 'importStatusSkipped' }
+const statusKeys: Record<ImportRow['status'], TranslationKey> = { error: 'importStatusError', ready: 'importStatusReady', possible_duplicate: 'importStatusPossibleDuplicate', duplicate: 'importStatusDuplicate', skipped: 'importStatusSkipped' }
 
 const props = defineProps<{ open: boolean; groupId: string }>()
 const emit = defineEmits<{ close: [] }>()
@@ -31,8 +31,11 @@ const canAddMembers = computed(() => workspace.groupPermissions.includes('group.
 // Problems come first so they are never cut off by the row limit.
 const rows = computed(() => {
   const all = preview.value?.rows ?? []
-  return [...all].sort((a, b) => Number(b.status === 'error') - Number(a.status === 'error')).slice(0, shownRows)
+  const rank = (row: ImportRow) => row.status === 'error' ? 0 : row.possibleDuplicate ? 1 : 2
+  return [...all].sort((a, b) => rank(a) - rank(b)).slice(0, shownRows)
 })
+const possibleLines = computed(() => (preview.value?.rows ?? []).filter(row => row.possibleDuplicate).map(row => row.line))
+const allIncluded = computed(() => possibleLines.value.every(line => options.includeRows?.includes(line)))
 const issues = (row: ImportRow) => [...(row.errors ?? []), ...(row.warnings ?? [])].map(code => tr(importIssueKeys[code] ?? 'importIssueInvalidRow'))
 const memberValue = (member: ImportMember) => options.members?.[member.name] ?? (member.action === 'match' ? member.userId : member.action === 'create' ? 'new' : '')
 const value = (event: Event) => (event.target as HTMLSelectElement).value
@@ -43,6 +46,12 @@ function setColumn(field: typeof importFields[number], header: string) { options
 function setSplitMode(mode: string) { options.defaultSplitMode = mode as typeof options.defaultSplitMode; void refresh() }
 function setMember(name: string, choice: string) { options.members = { ...options.members, [name]: choice }; void refresh() }
 function setCategory(name: string, choice: string) { options.categories = { ...options.categories, [name]: choice }; void refresh() }
+function include(lines: number[], on: boolean) {
+  const others = (options.includeRows ?? []).filter(line => !lines.includes(line))
+  options.includeRows = on ? [...others, ...lines] : others
+  void refresh()
+}
+const checked = (event: Event) => (event.target as HTMLInputElement).checked
 function close() { if (!busy.value) emit('close') }
 </script>
 
@@ -56,7 +65,7 @@ function close() { if (!busy.value) emit('close') }
       <p v-if="error" class="form-error" role="alert">{{ error }}</p>
 
       <template v-if="step === 'result' && result">
-        <p role="status">{{ tr('importResult', { expenses: result.expenses, settlements: result.settlements, members: result.membersCreated, duplicates: result.duplicates, skipped: result.skipped }) }}</p>
+        <p role="status">{{ tr('importResult', { expenses: result.expenses, settlements: result.settlements, members: result.membersCreated, duplicates: result.duplicates, skipped: result.skipped, possible: result.possibleDuplicates }) }}</p>
         <div class="form-actions"><button type="button" class="primary" data-initial-focus @click="close">{{ tr('close') }}</button></div>
       </template>
 
@@ -128,9 +137,16 @@ function close() { if (!busy.value) emit('close') }
             <h3 :id="`${id}-rows`">{{ tr('importRows') }}</h3>
             <div role="status">
               <p>{{ tr('importSummary', { expenses: preview.counts.expenses, settlements: preview.counts.settlements, members: preview.counts.newMembers }) }}</p>
-              <p class="field-help">{{ tr('importSummaryExcluded', { errors: preview.counts.errors, duplicates: preview.counts.duplicates, skipped: preview.counts.skipped }) }}</p>
+              <p class="field-help">{{ tr('importSummaryExcluded', { errors: preview.counts.errors, duplicates: preview.counts.duplicates, possible: preview.counts.possibleDuplicates, skipped: preview.counts.skipped }) }}</p>
               <p v-if="preview.counts.errors" class="form-error">{{ tr('importFixErrors') }}</p>
-              <p v-else-if="!preview.canCommit" class="field-help">{{ tr('importNothingNew') }}</p>
+              <p v-else-if="!preview.canCommit" class="field-help">{{ tr(preview.counts.possibleDuplicates ? 'importOnlyPossible' : 'importNothingNew') }}</p>
+            </div>
+            <div v-if="possibleLines.length" class="import-duplicates">
+              <p class="field-help">{{ tr('importPossibleHelp') }}</p>
+              <label :for="`${id}-include-all`" class="import-check">
+                <input :id="`${id}-include-all`" type="checkbox" :checked="allIncluded" :disabled="busy" @change="include(possibleLines, checked($event))">
+                {{ tr('importIncludeAll', { count: possibleLines.length }) }}
+              </label>
             </div>
             <p v-if="preview.rows.length > rows.length" class="field-help">{{ tr('importShowingRows', { shown: rows.length, total: preview.rows.length }) }}</p>
             <div class="import-table" tabindex="0" role="region" :aria-labelledby="`${id}-rows`">
@@ -139,7 +155,13 @@ function close() { if (!busy.value) emit('close') }
                 <tbody>
                   <tr v-for="row in rows" :key="row.line" :data-status="row.status">
                     <td>{{ row.line }}</td>
-                    <td>{{ tr(statusKeys[row.status]) }}</td>
+                    <td>
+                      {{ tr(statusKeys[row.status]) }}
+                      <label v-if="row.possibleDuplicate" :for="`${id}-include-${row.line}`" class="import-check">
+                        <input :id="`${id}-include-${row.line}`" type="checkbox" :checked="options.includeRows?.includes(row.line)" :disabled="busy" :aria-label="tr('importIncludeLine', { line: row.line })" @change="include([row.line], checked($event))">
+                        {{ tr('importInclude') }}
+                      </label>
+                    </td>
                     <td>{{ row.date }}</td>
                     <td>{{ row.title }}</td>
                     <td>{{ row.amount }} {{ row.currency }}</td>
@@ -175,4 +197,6 @@ function close() { if (!busy.value) emit('close') }
 .import-table thead th{position:sticky;top:0;background:var(--surface-soft)}
 .import-table tr[data-status="error"]{background:var(--danger-soft)}
 .import-issue{display:block}
+.import-grid .import-check,.import-check{display:flex;align-items:center;gap:8px;min-height:44px}
+.import-check input{width:20px;min-height:20px;height:20px;margin:0}
 </style>

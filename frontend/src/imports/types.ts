@@ -10,12 +10,14 @@ export interface ImportOptions {
   members?: Record<string, string>
   categories?: Record<string, string>
   defaultSplitMode?: SplitMode
+  includeRows?: number[]
   fileHash?: string
 }
 export interface ImportRow {
   line: number
   kind?: 'expense' | 'settlement'
-  status: 'ready' | 'error' | 'duplicate' | 'skipped'
+  status: 'ready' | 'error' | 'duplicate' | 'possible_duplicate' | 'skipped'
+  possibleDuplicate?: boolean
   date: string
   title: string
   amount: string
@@ -36,7 +38,7 @@ export interface ImportPreview {
   rows: ImportRow[]
   members: ImportMember[]
   categories: ImportCategory[]
-  counts: { rows: number; expenses: number; settlements: number; errors: number; duplicates: number; skipped: number; newMembers: number }
+  counts: { rows: number; expenses: number; settlements: number; errors: number; duplicates: number; skipped: number; newMembers: number; possibleDuplicates: number; includedDuplicates: number }
   canCommit: boolean
 }
-export interface ImportResult { expenses: number; settlements: number; membersCreated: number; duplicates: number; skipped: number }
+export interface ImportResult { expenses: number; settlements: number; membersCreated: number; duplicates: number; skipped: number; possibleDuplicates: number }

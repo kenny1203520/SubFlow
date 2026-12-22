@@ -24,6 +24,9 @@ type ImportCounts struct {
 	Duplicates  int `json:"duplicates"`
 	Skipped     int `json:"skipped"`
 	NewMembers  int `json:"newMembers"`
+	// PossibleDuplicates are left out; IncludedDuplicates were chosen anyway.
+	PossibleDuplicates int `json:"possibleDuplicates"`
+	IncludedDuplicates int `json:"includedDuplicates"`
 }
 
 type ImportPreview struct {
@@ -44,12 +47,19 @@ type ImportResult struct {
 	MembersCreated int `json:"membersCreated"`
 	Duplicates     int `json:"duplicates"`
 	Skipped        int `json:"skipped"`
+
+	PossibleDuplicates int `json:"possibleDuplicates"`
 }
 
 func (plan *importPlan) counts() ImportCounts {
 	counts := ImportCounts{Rows: len(plan.rows)}
 	for _, row := range plan.rows {
+		if row.preview.PossibleDuplicate && row.preview.Status == ImportStatusReady {
+			counts.IncludedDuplicates++
+		}
 		switch {
+		case row.preview.Status == ImportStatusPossibleDuplicate:
+			counts.PossibleDuplicates++
 		case row.preview.Status == ImportStatusError:
 			counts.Errors++
 		case row.preview.Status == ImportStatusDuplicate:
@@ -71,7 +81,7 @@ func (plan *importPlan) counts() ImportCounts {
 }
 
 func (c ImportCounts) auditDetails(preset string) map[string]any {
-	return map[string]any{"preset": preset, "rows": c.Rows, "expenses": c.Expenses, "settlements": c.Settlements, "errors": c.Errors, "duplicates": c.Duplicates, "skipped": c.Skipped, "new_members": c.NewMembers}
+	return map[string]any{"preset": preset, "rows": c.Rows, "expenses": c.Expenses, "settlements": c.Settlements, "errors": c.Errors, "duplicates": c.Duplicates, "skipped": c.Skipped, "new_members": c.NewMembers, "possible_duplicates": c.PossibleDuplicates, "included_duplicates": c.IncludedDuplicates}
 }
 
 // RejectImport records a request refused before its file could be read.
@@ -126,7 +136,7 @@ func (s *Service) CommitImport(ctx context.Context, userID, groupID string, data
 	if counts.Errors > 0 {
 		return fail(details, importError("invalid_rows"))
 	}
-	result := &ImportResult{Expenses: counts.Expenses, Settlements: counts.Settlements, Duplicates: counts.Duplicates, Skipped: counts.Skipped}
+	result := &ImportResult{Expenses: counts.Expenses, Settlements: counts.Settlements, Duplicates: counts.Duplicates, Skipped: counts.Skipped, PossibleDuplicates: counts.PossibleDuplicates}
 	line := 0
 	err = s.Stores.Transactions.Within(ctx, func(tx context.Context) error {
 		for _, id := range plan.stale {
@@ -146,7 +156,7 @@ func (s *Service) CommitImport(ctx context.Context, userID, groupID string, data
 			}
 		}
 		line = 0
-		return s.audit(tx, userID, groupID, ImportCommitAction, importResource, "", "success", encodeAuditSummary(map[string]any{"preset": plan.sheet.preset, "expenses": result.Expenses, "settlements": result.Settlements, "members_created": result.MembersCreated, "duplicates": result.Duplicates, "skipped": result.Skipped}, nil))
+		return s.audit(tx, userID, groupID, ImportCommitAction, importResource, "", "success", encodeAuditSummary(map[string]any{"preset": plan.sheet.preset, "expenses": result.Expenses, "settlements": result.Settlements, "members_created": result.MembersCreated, "duplicates": result.Duplicates, "skipped": result.Skipped, "possible_duplicates": result.PossibleDuplicates, "included_duplicates": counts.IncludedDuplicates}, nil))
 	})
 	if err != nil {
 		details["reason"] = failureReason(err)

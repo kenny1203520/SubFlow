@@ -541,3 +541,63 @@ func TestImportAllowsSettlementsThatNoLongerCount(t *testing.T) {
 		})
 	}
 }
+
+func TestImportLeavesOutRowsThatResembleTheLedger(t *testing.T) {
+	f := newSharesFixture(t)
+	ctx := context.Background()
+	f.group.Timezone = "Asia/Taipei"
+	if err := f.stores.Groups.Update(ctx, f.group); err != nil {
+		t.Fatal(err)
+	}
+	// One manual expense and settlement, late enough to fall on the next day in
+	// the group's timezone, and one imported expense.
+	late := time.Date(2026, 8, 1, 20, 0, 0, 0, time.UTC)
+	if _, err := f.service.CreateExpense(ctx, f.payer, domain.Expense{GroupID: f.group.ID, Title: "Manual", AmountMinor: 1000, Currency: domain.CurrencyTWD, PaidBy: f.other, IncurredOn: late}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.service.CreateSettlement(ctx, f.payer, domain.Settlement{GroupID: f.group.ID, FromUserID: f.payer, ToUserID: f.other, AmountMinor: 500, SettledOn: late}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := f.commit(t, f.payer, genericHeader+"2026-08-03,Imported,30,TWD,,,,,,\n", genericOptions()); err != nil {
+		t.Fatal(err)
+	}
+	exported, _, err := f.service.ExportLedger(ctx, f.payer, f.group.ID, "en")
+	if err != nil {
+		t.Fatal(err)
+	}
+	preview := f.preview(t, string(exported), application.ImportOptions{})
+	if preview.CanCommit || preview.Counts.PossibleDuplicates != 3 || preview.Counts.Expenses+preview.Counts.Settlements != 0 || preview.Counts.NewMembers != 0 {
+		t.Fatalf("re-import of own export = %+v %+v", preview.Counts, preview.Rows)
+	}
+	result, err := f.commit(t, f.payer, string(exported), application.ImportOptions{})
+	if err != nil || result.Expenses+result.Settlements != 0 || result.PossibleDuplicates != 3 {
+		t.Fatalf("default commit = %+v, %v", result, err)
+	}
+	if len(f.expenses(t)) != 2 || f.count(t, "settlements", "") != 1 {
+		t.Fatal("the ledger was duplicated")
+	}
+
+	// The user may include a row anyway, and only that row is added.
+	options := application.ImportOptions{IncludeRows: []int{preview.Rows[0].Line}}
+	result, err = f.commit(t, f.payer, string(exported), options)
+	if err != nil || result.Expenses+result.Settlements != 1 || result.PossibleDuplicates != 2 {
+		t.Fatalf("commit with a chosen row = %+v, %v", result, err)
+	}
+	if len(f.expenses(t))+f.count(t, "settlements", "") != 4 {
+		t.Fatal("the chosen row was not added")
+	}
+}
+
+func TestImportMatchesEachRecordOnce(t *testing.T) {
+	f := newSharesFixture(t)
+	if _, err := f.service.CreateExpense(context.Background(), f.payer, domain.Expense{GroupID: f.group.ID, Title: "Coffee", AmountMinor: 6000, Currency: domain.CurrencyTWD, PaidBy: f.payer, IncurredOn: f.service.Now()}); err != nil {
+		t.Fatal(err)
+	}
+	row := "2026-08-11,Coffee,60,TWD,,,,,,\n"
+	preview := f.preview(t, genericHeader+row+row+"2026-08-11,Coffee,60,TWD,"+otherName+",,,,,\n", genericOptions())
+	statuses := []string{preview.Rows[0].Status, preview.Rows[1].Status, preview.Rows[2].Status}
+	want := []string{application.ImportStatusPossibleDuplicate, application.ImportStatusReady, application.ImportStatusReady}
+	if !slices.Equal(statuses, want) {
+		t.Fatalf("statuses = %v", statuses)
+	}
+}

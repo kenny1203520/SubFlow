@@ -13,7 +13,7 @@ const preview = (overrides: Partial<ImportPreview> = {}): ImportPreview => ({
   preset: 'generic', fileHash: 'hash', headers: [...importFields], needsMapping: false,
   rows: [{ line: 2, kind: 'expense', status: 'ready', date: '2026-08-01', title: 'Lunch', amount: '100', currency: 'TWD', payer: 'Carol' }],
   members: [{ name: 'Carol', action: 'create' }], categories: [],
-  counts: { rows: 1, expenses: 1, settlements: 0, errors: 0, duplicates: 0, skipped: 0, newMembers: 1 }, canCommit: true,
+  counts: { rows: 1, expenses: 1, settlements: 0, errors: 0, duplicates: 0, skipped: 0, newMembers: 1, possibleDuplicates: 0, includedDuplicates: 0 }, canCommit: true,
   ...overrides,
 })
 
@@ -47,7 +47,7 @@ describe('ImportWizard', () => {
     const previewImport = vi.spyOn(workspace, 'previewImport')
       .mockResolvedValueOnce(preview({ needsMapping: true, rows: [], canCommit: false }))
       .mockResolvedValue(preview())
-    const commitImport = vi.spyOn(workspace, 'commitImport').mockResolvedValue({ expenses: 1, settlements: 0, membersCreated: 1, duplicates: 0, skipped: 0 })
+    const commitImport = vi.spyOn(workspace, 'commitImport').mockResolvedValue({ expenses: 1, settlements: 0, membersCreated: 1, duplicates: 0, skipped: 0, possibleDuplicates: 0 })
     await chooseFile()
     expect(previewImport).toHaveBeenCalledTimes(2)
     expect(previewImport.mock.calls[1]![2].mapping).toMatchObject({ date: 'date', title: 'title', amount: 'amount' })
@@ -67,6 +67,23 @@ describe('ImportWizard', () => {
     await chooseFile()
     expect(dialog().textContent).toContain('The split does not add up to the total (or 100%)')
     expect(button('Confirm import').disabled).toBe(true)
+  })
+
+  it('leaves possible duplicates out until the user includes them', async () => {
+    const workspace = await open()
+    const value = preview({ canCommit: false })
+    value.rows[0] = { ...value.rows[0]!, status: 'possible_duplicate', possibleDuplicate: true, warnings: ['possible_duplicate'] }
+    value.counts = { ...value.counts, expenses: 0, possibleDuplicates: 1 }
+    const previewImport = vi.spyOn(workspace, 'previewImport').mockResolvedValueOnce(value).mockResolvedValue(preview())
+    await chooseFile()
+    expect(dialog().textContent).toContain('The ledger already has a matching record')
+    expect(button('Confirm import').disabled).toBe(true)
+    const box = dialog().querySelector<HTMLInputElement>('input[aria-label="Import line 2 anyway"]')!
+    expect(box.checked).toBe(false)
+    box.click()
+    await flushPromises()
+    expect(previewImport.mock.calls[1]![2].includeRows).toEqual([2])
+    expect(button('Confirm import').disabled).toBe(false)
   })
 
   it('translates a rejected file', async () => {

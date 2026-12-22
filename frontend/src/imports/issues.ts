@@ -32,4 +32,5 @@ export const importIssueKeys: Readonly<Record<string, TranslationKey>> = {
   income_not_supported: 'importIssueIncome',
   subscription_not_supported: 'importIssueSubscription',
   unknown_type: 'importIssueUnknownType',
+  possible_duplicate: 'importIssuePossibleDuplicate',
 }
