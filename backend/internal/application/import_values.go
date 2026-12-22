@@ -47,6 +47,24 @@ func parseDecimal(value string, digits int) (int64, bool) {
 	return number.Int64(), true
 }
 
+// amountDigits says how many decimals a row's amounts are written with. A file
+// without rate columns is read with the old divide-by-100 scaling only when the
+// value has exactly that form and ends in .00; other two-decimal values could
+// mean either amount, so they are refused.
+func amountDigits(row importRow, digits int) (textDigits int, warning, problem string) {
+	if !row.noRateColumns || digits == 2 {
+		return digits, "", ""
+	}
+	_, fraction, _ := strings.Cut(row.amount, ".")
+	switch {
+	case len(fraction) != 2:
+		return digits, "", ""
+	case fraction == "00":
+		return 2, "old_export_amount", ""
+	}
+	return digits, "", "ambiguous_old_amount"
+}
+
 func parseSplitMode(value string, fallback domain.SplitMode) (domain.SplitMode, bool) {
 	switch strings.ToLower(strings.TrimSpace(value)) {
 	case "":

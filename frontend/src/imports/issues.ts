@@ -5,6 +5,8 @@ export const importIssueKeys: Readonly<Record<string, TranslationKey>> = {
   invalid_date: 'importIssueInvalidDate',
   invalid_currency: 'importIssueInvalidCurrency',
   invalid_amount: 'importIssueInvalidAmount',
+  old_export_amount: 'importIssueOldAmount',
+  ambiguous_old_amount: 'importIssueAmbiguousAmount',
   missing_title: 'importIssueMissingTitle',
   title_too_long: 'importIssueTitleTooLong',
   notes_too_long: 'importIssueNotesTooLong',

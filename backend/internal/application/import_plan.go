@@ -181,10 +181,7 @@ func (p *importPlanner) plan(ctx context.Context, row importRow, plan *importPla
 	result.preview.Currency = string(currency)
 	date, dateOK := parseImportDate(row.date, p.location)
 	digits, currencyErr := domain.CurrencyDigits(currency)
-	textDigits := digits
-	if row.hundredths {
-		textDigits = 2
-	}
+	textDigits, scaleWarning, scaleProblem := amountDigits(row, digits)
 	amount, amountOK := parseDecimal(row.amount, textDigits)
 	var problems []string
 	if !dateOK {
@@ -192,6 +189,8 @@ func (p *importPlanner) plan(ctx context.Context, row importRow, plan *importPla
 	}
 	if currencyErr != nil {
 		problems = append(problems, "invalid_currency")
+	} else if scaleProblem != "" {
+		problems = append(problems, scaleProblem)
 	} else if !amountOK || amount <= 0 {
 		problems = append(problems, "invalid_amount")
 	}
@@ -203,6 +202,9 @@ func (p *importPlanner) plan(ctx context.Context, row importRow, plan *importPla
 	}
 	// Show what will be stored, not what the cell said.
 	result.preview.Amount = formatAmount(amount, currency)
+	if scaleWarning != "" {
+		result.preview.Warnings = []string{scaleWarning}
+	}
 
 	result.fingerprint = p.fingerprint(row, date, amount, currency)
 	if record, ok := p.existing[result.fingerprint]; ok {
@@ -229,7 +231,7 @@ func (p *importPlanner) plan(ctx context.Context, row importRow, plan *importPla
 	if err != nil {
 		return result, err
 	}
-	result.preview.Warnings = warnings
+	result.preview.Warnings = append(result.preview.Warnings, warnings...)
 	if problem != "" {
 		return fail(problem)
 	}

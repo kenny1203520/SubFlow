@@ -477,3 +477,27 @@ func TestImportRefusesDecimalCommas(t *testing.T) {
 		t.Fatalf("grouped amount = %+v", preview.Rows[0])
 	}
 }
+
+func TestImportDoesNotGuessTheScaleOfZeroDecimalAmounts(t *testing.T) {
+	f := newSharesFixture(t)
+	f.group.Currency = "JPY"
+	if err := f.stores.Groups.Update(context.Background(), f.group); err != nil {
+		t.Fatal(err)
+	}
+	row := func(amount string) string {
+		return "note,,,,,,,,,\nType,Date,Name,Amount,Currency,Category,Payer / Receiver,Status,Split detail,Notes\nExpense,2026-08-01,Ramen," + amount + ",JPY,,,,,\n"
+	}
+	// A current export whose empty rate columns were deleted.
+	preview := f.preview(t, row("1000"), application.ImportOptions{})
+	if !preview.CanCommit || preview.Rows[0].Amount != "1000" || len(preview.Rows[0].Warnings) != 0 {
+		t.Fatalf("current amount = %+v", preview.Rows[0])
+	}
+	preview = f.preview(t, row("10.00"), application.ImportOptions{})
+	if preview.Rows[0].Amount != "1000" || !slices.Contains(preview.Rows[0].Warnings, "old_export_amount") {
+		t.Fatalf("old amount = %+v", preview.Rows[0])
+	}
+	preview = f.preview(t, row("12.34"), application.ImportOptions{})
+	if preview.CanCommit || !slices.Contains(preview.Rows[0].Errors, "ambiguous_old_amount") {
+		t.Fatalf("ambiguous amount = %+v", preview.Rows[0])
+	}
+}
