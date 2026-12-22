@@ -895,20 +895,12 @@ func (s *Service) CreateSettlement(ctx context.Context, userID string, value dom
 			return nil, permErr
 		}
 	}
-	value.CreatedBy = userID
-	value.Currency, value.BaseCurrency = group.Currency, group.Currency
-	value.BaseAmountMinor, value.RateScaled, value.ExchangeRate, value.ExchangeRateDate = value.AmountMinor, domain.ExchangeRateScale, "1", value.SettledOn
-	value.ApprovalRequired = group.SettlementApprovalEnabled
-	value.Version = 1
-	value.Status = "confirmed"
-	if value.ApprovalRequired {
-		if s.Stores.SettlementReviews == nil {
-			if auditErr := s.audit(ctx, userID, value.GroupID, "settlement.created", "settlement", "", "failure", encodeAuditSummary(map[string]any{"reason": "review_store_unavailable"}, nil)); auditErr != nil {
-				return nil, auditErr
-			}
-			return nil, domain.ErrAuditUnavailable
+	applySettlementDefaults(&value, *group, userID)
+	if value.ApprovalRequired && s.Stores.SettlementReviews == nil {
+		if auditErr := s.audit(ctx, userID, value.GroupID, "settlement.created", "settlement", "", "failure", encodeAuditSummary(map[string]any{"reason": "review_store_unavailable"}, nil)); auditErr != nil {
+			return nil, auditErr
 		}
-		value.Status = "pending"
+		return nil, domain.ErrAuditUnavailable
 	}
 	if err = s.Stores.Transactions.Within(ctx, func(tx context.Context) error {
 		if value.SuggestionVersion != "" {
@@ -928,19 +920,7 @@ func (s *Service) CreateSettlement(ctx context.Context, userID string, value dom
 			}
 			value.SuggestionVersion = ""
 		}
-		if createErr := s.Stores.Settlements.Create(tx, &value); createErr != nil {
-			return createErr
-		}
-		if value.ApprovalRequired {
-			review := domain.SettlementReview{GroupID: value.GroupID, SettlementID: value.ID, Action: "create", Proposal: value, SubmittedBy: userID, Status: "pending", ExpectedVersion: value.Version}
-			if createErr := s.Stores.SettlementReviews.Create(tx, &review); createErr != nil {
-				return createErr
-			}
-			if notifyErr := s.notifySettlementReview(tx, value.ToUserID, value, review.ID, "settlement_review_pending"); notifyErr != nil {
-				return notifyErr
-			}
-		}
-		return s.audit(tx, userID, value.GroupID, "settlement.created", "settlement", value.ID, "success", encodeAuditSummary(map[string]any{"from_user_id": value.FromUserID, "to_user_id": value.ToUserID, "amount_minor": value.AmountMinor, "currency": string(value.Currency), "settled_on": value.SettledOn.Format("2006-01-02"), "status": value.Status}, nil))
+		return s.persistSettlement(tx, userID, &value)
 	}); err != nil {
 		if auditErr := s.audit(ctx, userID, value.GroupID, "settlement.created", "settlement", value.ID, "failure", encodeAuditSummary(map[string]any{"reason": "transaction_failed"}, nil)); auditErr != nil {
 			return nil, auditErr
@@ -949,6 +929,40 @@ func (s *Service) CreateSettlement(ctx context.Context, userID string, value dom
 	}
 	return &value, nil
 }
+
+// applySettlementDefaults fills everything a new settlement takes from its
+// group rather than from the caller.
+func applySettlementDefaults(value *domain.Settlement, group domain.Group, userID string) {
+	value.CreatedBy = userID
+	value.Currency, value.BaseCurrency = group.Currency, group.Currency
+	value.BaseAmountMinor, value.RateScaled, value.ExchangeRate, value.ExchangeRateDate = value.AmountMinor, domain.ExchangeRateScale, "1", value.SettledOn
+	value.ApprovalRequired = group.SettlementApprovalEnabled
+	value.Version = 1
+	value.Status = "confirmed"
+	if value.ApprovalRequired {
+		value.Status = "pending"
+	}
+}
+
+// persistSettlement stores a checked settlement, its review request when the
+// group needs one, and the success audit row. The caller provides the
+// transaction.
+func (s *Service) persistSettlement(tx context.Context, userID string, value *domain.Settlement) error {
+	if err := s.Stores.Settlements.Create(tx, value); err != nil {
+		return err
+	}
+	if value.ApprovalRequired {
+		review := domain.SettlementReview{GroupID: value.GroupID, SettlementID: value.ID, Action: "create", Proposal: *value, SubmittedBy: userID, Status: "pending", ExpectedVersion: value.Version}
+		if err := s.Stores.SettlementReviews.Create(tx, &review); err != nil {
+			return err
+		}
+		if err := s.notifySettlementReview(tx, value.ToUserID, *value, review.ID, "settlement_review_pending"); err != nil {
+			return err
+		}
+	}
+	return s.audit(tx, userID, value.GroupID, "settlement.created", "settlement", value.ID, "success", encodeAuditSummary(map[string]any{"from_user_id": value.FromUserID, "to_user_id": value.ToUserID, "amount_minor": value.AmountMinor, "currency": string(value.Currency), "settled_on": value.SettledOn.Format("2006-01-02"), "status": value.Status}, nil))
+}
+
 func (s *Service) UpdateSettlement(ctx context.Context, userID, id string, patch domain.Settlement) (*domain.Settlement, error) {
 	current, err := s.Stores.Settlements.Get(ctx, id)
 	if err != nil {
