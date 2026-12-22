@@ -122,6 +122,12 @@ type Pusher interface {
 	Push(ctx context.Context, chatID string, reply Reply) error
 }
 
+// Abandoner is implemented by platforms that acknowledge a request before the
+// command runs. Abandon replaces what they already showed when it cannot run.
+type Abandoner interface {
+	Abandon(ctx context.Context, delivery Delivery, reply Reply) error
+}
+
 // CredentialVerifier is implemented by platforms whose embedded web view
 // proves who opened it, such as Telegram initData or a LINE ID token.
 type CredentialVerifier interface {

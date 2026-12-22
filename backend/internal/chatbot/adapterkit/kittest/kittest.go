@@ -96,6 +96,8 @@ type Facade struct {
 	Config application.ChatPlatformConfig
 	// Exposed marks text that holds a linking code.
 	Exposed string
+	// ClaimError makes recording an event fail.
+	ClaimError error
 
 	mu     sync.Mutex
 	seen   map[string]bool
@@ -111,6 +113,9 @@ func (f *Facade) ClaimEvent(_ context.Context, platform, eventID string) (bool, 
 	defer f.mu.Unlock()
 	if f.seen == nil {
 		f.seen = map[string]bool{}
+	}
+	if f.ClaimError != nil {
+		return false, f.ClaimError
 	}
 	fresh := !f.seen[platform+"|"+eventID]
 	f.seen[platform+"|"+eventID] = true

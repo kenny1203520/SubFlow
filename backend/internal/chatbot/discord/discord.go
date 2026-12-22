@@ -274,6 +274,16 @@ func (p *platform) Respond(ctx context.Context, delivery chatbot.Delivery, outco
 	return accepted, nil
 }
 
+// Abandon implements chatbot.Abandoner: it fills the deferred placeholder,
+// which would otherwise keep saying the bot is thinking.
+func (p *platform) Abandon(ctx context.Context, delivery chatbot.Delivery, reply chatbot.Reply) error {
+	state, ok := delivery.State.(pending)
+	if !ok || !state.deferred {
+		return nil
+	}
+	return p.api.JSON(ctx, http.MethodPatch, apiHost+"/webhooks/"+url.PathEscape(p.appID)+"/"+state.token+"/messages/@original", nil, message{Content: reply.Text}.body(0), nil)
+}
+
 // inline answers in the webhook response, which holds a single message.
 func inline(reply chatbot.Reply, hide bool) (chatbot.Response, error) {
 	value := message{Content: "✓"}

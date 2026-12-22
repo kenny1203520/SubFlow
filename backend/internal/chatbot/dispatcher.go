@@ -20,6 +20,7 @@ const (
 	maxEventID        = 200
 	rateLimitCommands = 20
 	rateLimitWindow   = time.Minute
+	abandonTimeout    = 5 * time.Second
 )
 
 // Dispatcher takes a webhook request from a platform to its HTTP response:
@@ -81,6 +82,7 @@ func (d *Dispatcher) Handle(ctx context.Context, name string, inbound Inbound) (
 	for _, event := range delivery.Events {
 		reply, err := d.event(ctx, platform, settings, event)
 		if err != nil {
+			abandon(ctx, platform, delivery, event)
 			return Response{}, err
 		}
 		outcomes = append(outcomes, Outcome{Event: event, Reply: reply})
@@ -93,6 +95,21 @@ func (d *Dispatcher) Handle(ctx context.Context, name string, inbound Inbound) (
 		return Response{Status: http.StatusOK}, nil
 	}
 	return response, nil
+}
+
+// abandon tells the sender the command did not run, on platforms already
+// showing that it is in progress.
+func abandon(ctx context.Context, platform Platform, delivery Delivery, event Event) {
+	abandoner, ok := platform.(Abandoner)
+	if !ok {
+		return
+	}
+	// The request may be what was cancelled.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), abandonTimeout)
+	defer cancel()
+	if err := abandoner.Abandon(ctx, delivery, Reply{Text: translate(language(event.Locale, LangZH), "failed")}); err != nil {
+		slog.ErrorContext(ctx, "chat failure reply could not be delivered", "platform", platform.Name())
+	}
 }
 
 func (d *Dispatcher) refuse(ctx context.Context, platform, reason string, cause error) error {

@@ -249,3 +249,17 @@ func TestSlashCommandFile(t *testing.T) {
 		t.Errorf("registered %v, router has %v", got, want)
 	}
 }
+
+func TestFailureAfterDeferringReplacesThePlaceholder(t *testing.T) {
+	recorder := kittest.NewRecorder()
+	secrets, settings := config()
+	facade := &kittest.Facade{Config: application.ChatPlatformConfig{Enabled: true, Secrets: secrets, Settings: settings}, ClaimError: errors.New("database is locked")}
+	dispatcher := kittest.Dispatcher(facade, recorder, Descriptor())
+	if _, err := dispatcher.Handle(context.Background(), Name, signed(strings.Replace(guildCommand, `"name":"add"`, `"name":"help"`, 1))); err == nil {
+		t.Fatal("the failure was hidden")
+	}
+	calls := recorder.Calls()
+	if len(calls) != 2 || calls[1].Method != http.MethodPatch || !strings.HasSuffix(calls[1].URL, "/messages/@original") || strings.Contains(calls[1].Body, "database") || !strings.Contains(calls[1].Body, `"content":"`) {
+		t.Fatalf("calls = %+v", calls)
+	}
+}
