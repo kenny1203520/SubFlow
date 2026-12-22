@@ -36,6 +36,7 @@ export const errorCodeKeys: Readonly<Record<string, TranslationKey>> = {
   tls_certificate_unavailable: 'tlsCertificateUnavailable',
   subscription_version_missing: 'errorSubscriptionVersionMissing',
   subscription_split_invalid: 'errorSubscriptionSplitInvalid',
+  subscription_post_failed: 'errorSubscriptionPostFailed',
 }
 
 const detailKeys: Readonly<Record<string, TranslationKey>> = {
