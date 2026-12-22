@@ -114,8 +114,6 @@ func TestCanonicalSplitsRejectsZeroAllocationInEveryMode(t *testing.T) {
 		input  []*ExpenseSplit
 	}{
 		"shares rounding to nothing": {SplitShares, 50, []*ExpenseSplit{split("a", BaseSplit{Shares: 100}), split("b", BaseSplit{Shares: 1})}},
-		"zero percentage":            {SplitPercentage, 100, []*ExpenseSplit{split("a", BaseSplit{PercentageBasisPoints: 10000}), split("b", BaseSplit{})}},
-		"zero amount":                {SplitAmount, 100, []*ExpenseSplit{split("a", BaseSplit{AmountMinor: 100}), split("b", BaseSplit{})}},
 		"fewer units than members":   {SplitEqual, 2, []*ExpenseSplit{split("a", BaseSplit{}), split("b", BaseSplit{}), split("c", BaseSplit{})}},
 	} {
 		if _, err := CanonicalSplits(test.amount, "a", test.mode, test.input, members); !errors.Is(err, ErrInvalid) {
@@ -169,5 +167,44 @@ func TestMergeSplitUserKeepsSharesWithinLimit(t *testing.T) {
 	// Weights within the limit are left exactly as entered.
 	if got := merge(2, 4, 6); got[0] != 6 || got[1] != 6 {
 		t.Fatalf("small weights = %v", got)
+	}
+}
+
+func TestCanonicalSplitsDropsExplicitZeroAsNotSharing(t *testing.T) {
+	members := []string{"a", "b", "c"}
+	input := func() []*ExpenseSplit {
+		return []*ExpenseSplit{
+			{BaseSplit: BaseSplit{UserID: "a"}},
+			{BaseSplit: BaseSplit{UserID: "b", AmountMinor: 101, PercentageBasisPoints: 10_000}},
+		}
+	}
+	for _, mode := range []SplitMode{SplitAmount, SplitPercentage} {
+		// The zero-row payer must not collect the remainder either.
+		got, err := CanonicalSplits(101, "a", mode, input(), members)
+		if err != nil || len(got) != 1 || got[0].UserID != "b" || got[0].AmountMinor != 101 {
+			t.Fatalf("%s: splits = %v err=%v", mode, splitAmounts(got), err)
+		}
+		nobody := []*ExpenseSplit{{BaseSplit: BaseSplit{UserID: "a"}}, {BaseSplit: BaseSplit{UserID: "b"}}}
+		if _, err = CanonicalSplits(101, "a", mode, nobody, members); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("%s with nobody sharing: err = %v", mode, err)
+		}
+		stranger := append(input(), &ExpenseSplit{BaseSplit: BaseSplit{UserID: "stranger"}})
+		if _, err = CanonicalSplits(101, "a", mode, stranger, members); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("%s with a non-member zero row: err = %v", mode, err)
+		}
+	}
+	short := []*ExpenseSplit{{BaseSplit: BaseSplit{UserID: "a"}}, {BaseSplit: BaseSplit{UserID: "b", AmountMinor: 100}}}
+	if _, err := CanonicalSplits(101, "a", SplitAmount, short, members); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("totals that do not reconcile: err = %v", err)
+	}
+	// A positive percentage that rounds to nothing is still an error.
+	tiny := []*ExpenseSplit{{BaseSplit: BaseSplit{UserID: "a", PercentageBasisPoints: 1}}, {BaseSplit: BaseSplit{UserID: "b", PercentageBasisPoints: 9999}}}
+	if _, err := CanonicalSplits(100, "b", SplitPercentage, tiny, members); !errors.Is(err, ErrInvalid) {
+		t.Fatalf("rounded-away percentage: err = %v", err)
+	}
+	// A zero total keeps everyone: nobody is opting out of nothing.
+	zero, err := CanonicalSplits(0, "a", SplitAmount, []*ExpenseSplit{{BaseSplit: BaseSplit{UserID: "a"}}, {BaseSplit: BaseSplit{UserID: "b"}}}, members)
+	if err != nil || len(zero) != 2 {
+		t.Fatalf("zero total = %v err=%v", zero, err)
 	}
 }

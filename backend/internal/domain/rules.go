@@ -9,6 +9,7 @@ import (
 	"math"
 	"math/big"
 	"reflect"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -389,6 +390,17 @@ func CanonicalSplits[T Split](amount int64, payer string, mode SplitMode, input 
 		}
 		seen[base.UserID] = true
 	}
+	// An explicit zero amount or percentage means "not sharing", which stored
+	// records and older clients rely on, so such a participant is left out. A
+	// zero total (incomes allow one) says nothing about who shares it.
+	values = slices.DeleteFunc(values, func(v T) bool {
+		base := v.GetBaseSplit()
+		return mode == SplitPercentage && base.PercentageBasisPoints == 0 ||
+			mode == SplitAmount && amount > 0 && base.AmountMinor == 0
+	})
+	if len(values) == 0 {
+		return nil, ErrInvalid
+	}
 	sort.Slice(values, func(i, j int) bool { return values[i].GetBaseSplit().UserID < values[j].GetBaseSplit().UserID })
 	remainderTarget := 0
 	for i := range values {
@@ -408,8 +420,8 @@ func CanonicalSplits[T Split](amount int64, payer string, mode SplitMode, input 
 	if err := strategy.allocate(amount, bases, remainderTarget); err != nil {
 		return nil, err
 	}
-	// A participant who owes nothing is not a participant: the split tables
-	// reject a zero amount. A zero total (incomes allow one) is the exception.
+	// A weight that rounds down to nothing is an error, not an opt-out: the
+	// split tables reject a zero amount. A zero total is the exception.
 	if amount > 0 {
 		for _, base := range bases {
 			if base.AmountMinor <= 0 {

@@ -287,3 +287,24 @@ func TestPostDueSubscriptionsContinuesPastAFailure(t *testing.T) {
 		t.Fatalf("occurrence failure audit = %v", results)
 	}
 }
+
+func TestZeroRowsAreDroppedFromStoredSplits(t *testing.T) {
+	f := newSharesFixture(t)
+	ctx := context.Background()
+	income, err := f.service.CreateGroupIncome(ctx, f.payer, domain.Income{
+		GroupID: f.group.ID, Title: "Refund", AmountMinor: 500, Currency: domain.CurrencyTWD, EarnedBy: f.payer,
+		ReceivedOn: f.service.Now(), SplitMode: domain.SplitPercentage,
+		Splits: []*domain.IncomeSplit{
+			{BaseSplit: domain.BaseSplit{UserID: f.payer, PercentageBasisPoints: 10_000}},
+			{BaseSplit: domain.BaseSplit{UserID: f.other}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	stored, err := f.stores.Incomes.ListSplits(ctx, income.ID)
+	if err != nil || len(stored) != 1 || stored[0].UserID != f.payer {
+		t.Fatalf("stored splits = %v err=%v", stored, err)
+	}
+}
+

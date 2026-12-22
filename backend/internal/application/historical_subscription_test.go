@@ -130,6 +130,7 @@ func TestUpdateSubscriptionRejectsHistoricalEditWithoutPermission(t *testing.T) 
 	edit.SplitMode = domain.SplitAmount
 	edit.Splits = []*domain.ExpenseSplit{
 		{BaseSplit: domain.BaseSplit{UserID: f.owner, AmountMinor: 30000}},
+		{BaseSplit: domain.BaseSplit{UserID: f.member, AmountMinor: 0}},
 	}
 	if _, err := f.service.UpdateSubscription(ctx, f.member, edit); !errors.Is(err, domain.ErrForbidden) {
 		t.Fatalf("expected ErrForbidden for a member editing a past period, got %v", err)
@@ -146,6 +147,7 @@ func TestUpdateSubscriptionAllowsHistoricalEditWithPermission(t *testing.T) {
 	edit.SplitMode = domain.SplitAmount
 	edit.Splits = []*domain.ExpenseSplit{
 		{BaseSplit: domain.BaseSplit{UserID: f.owner, AmountMinor: 30000}},
+		{BaseSplit: domain.BaseSplit{UserID: f.member, AmountMinor: 0}},
 	}
 	// The owner seed role holds ledger.records.historical_write.
 	if _, err := f.service.UpdateSubscription(ctx, f.owner, edit); err != nil {
@@ -220,6 +222,7 @@ func TestUpdateSubscriptionHistoricalEditSurvivesNonUTCTimezone(t *testing.T) {
 	omitted.SplitMode = domain.SplitAmount
 	omitted.Splits = []*domain.ExpenseSplit{
 		{BaseSplit: domain.BaseSplit{UserID: f.owner, AmountMinor: 30000}},
+		{BaseSplit: domain.BaseSplit{UserID: f.member, AmountMinor: 0}},
 	}
 	if _, err := f.service.UpdateSubscription(ctx, f.owner, omitted); err != nil {
 		t.Fatalf("expected the historical edit to succeed with StartsOn omitted, got %v", err)
@@ -248,6 +251,7 @@ func TestUpdateSubscriptionFutureScopeHistoricalEditAppliesOnwardIndefinitely(t 
 	edit.SplitMode = domain.SplitAmount
 	edit.Splits = []*domain.ExpenseSplit{
 		{BaseSplit: domain.BaseSplit{UserID: f.owner, AmountMinor: 30000}},
+		{BaseSplit: domain.BaseSplit{UserID: f.member, AmountMinor: 0}},
 	}
 	if _, err := f.service.UpdateSubscription(ctx, f.owner, edit); err != nil {
 		t.Fatalf("owner should be allowed to revise a period onward: %v", err)
@@ -288,6 +292,7 @@ func TestUpdateSubscriptionBoundedRangeAppliesOnlyWithinRange(t *testing.T) {
 	edit.SplitMode = domain.SplitAmount
 	edit.Splits = []*domain.ExpenseSplit{
 		{BaseSplit: domain.BaseSplit{UserID: f.owner, AmountMinor: 30000}},
+		{BaseSplit: domain.BaseSplit{UserID: f.member, AmountMinor: 0}},
 	}
 	if _, err := f.service.UpdateSubscription(ctx, f.owner, edit); err != nil {
 		t.Fatalf("owner should be allowed to revise a bounded range: %v", err)
@@ -450,6 +455,7 @@ func TestUpdateSubscriptionFutureScopeLiveEditAppliesOnwardIndefinitely(t *testi
 	edit.SplitMode = domain.SplitAmount
 	edit.Splits = []*domain.ExpenseSplit{
 		{BaseSplit: domain.BaseSplit{UserID: f.owner, AmountMinor: 30000}},
+		{BaseSplit: domain.BaseSplit{UserID: f.member, AmountMinor: 0}},
 	}
 	if _, err := f.service.UpdateSubscription(ctx, f.owner, edit); err != nil {
 		t.Fatalf("owner should be allowed to revise onward from the live period: %v", err)
@@ -483,6 +489,7 @@ func TestUpdateSubscriptionBoundedRangeLiveToLiveAppliesWithinRange(t *testing.T
 	edit.SplitMode = domain.SplitAmount
 	edit.Splits = []*domain.ExpenseSplit{
 		{BaseSplit: domain.BaseSplit{UserID: f.owner, AmountMinor: 30000}},
+		{BaseSplit: domain.BaseSplit{UserID: f.member, AmountMinor: 0}},
 	}
 	if _, err := f.service.UpdateSubscription(ctx, f.owner, edit); err != nil {
 		t.Fatalf("owner should be allowed to revise a live-to-live bounded range: %v", err)
@@ -521,6 +528,7 @@ func TestUpdateSubscriptionBoundedRangeHistoricalToLiveAppliesWithinRange(t *tes
 	edit.SplitMode = domain.SplitAmount
 	edit.Splits = []*domain.ExpenseSplit{
 		{BaseSplit: domain.BaseSplit{UserID: f.owner, AmountMinor: 30000}},
+		{BaseSplit: domain.BaseSplit{UserID: f.member, AmountMinor: 0}},
 	}
 	if _, err := f.service.UpdateSubscription(ctx, f.owner, edit); err != nil {
 		t.Fatalf("owner should be allowed to revise a historical-to-live bounded range: %v", err)

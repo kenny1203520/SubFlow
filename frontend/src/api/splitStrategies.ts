@@ -14,6 +14,8 @@ export interface SplitStrategy {
   invalidKey: 'splitInvalidAmount' | 'splitInvalidPercentage' | 'splitInvalidShares'
   // Proportion each participant gets, used to mirror the server's allocation.
   weight: (value: FormValue, currency: Currency | string) => number
+  // Whether a zero entry means "not sharing", as it does on the server.
+  zeroExcludes?: boolean
   hasInput: boolean
   min: string
   placeholder?: string
@@ -37,14 +39,14 @@ export const splitStrategies: Record<SplitMode, SplitStrategy> = {
     isValid: () => true,
   },
   amount: {
-    labelKey: 'splitAmount', invalidKey: 'splitInvalidAmount', hasInput: true, min: '0', step: amountStep,
+    labelKey: 'splitAmount', invalidKey: 'splitInvalidAmount', hasInput: true, zeroExcludes: true, min: '0', step: amountStep,
     weight: (value, currency) => majorToMinor(value || '0', currency),
     toSplit: (value, currency) => ({ amountMinor: majorToMinor(value || '0', currency) }),
     fromSplit: (split, currency) => minorToInput(split.amountMinor, currency),
     isValid: (values, totalMinor, currency) => sum(values.map(value => majorToMinor(value || '0', currency))) === totalMinor,
   },
   percentage: {
-    labelKey: 'splitPercentage', invalidKey: 'splitInvalidPercentage', hasInput: true, min: '0', step: () => '0.01',
+    labelKey: 'splitPercentage', invalidKey: 'splitInvalidPercentage', hasInput: true, zeroExcludes: true, min: '0', step: () => '0.01',
     weight: basisPoints,
     toSplit: value => ({ amountMinor: 0, percentageBasisPoints: basisPoints(value) }),
     fromSplit: split => String((split.percentageBasisPoints || 0) / 100),
@@ -64,7 +66,8 @@ export function buildSplits(mode: SplitMode, userIds: string[], values: SplitFor
 }
 
 // Mirrors the server: round each share down, hand the remainder to the payer
-// (else the first participant by ID), and require everyone to owe something.
+// (else the first participant by ID), and require everyone sharing to owe
+// something.
 function hasEmptyShare(weights: number[], totalMinor: number, payerIndex: number) {
   if (totalMinor <= 0) return false
   const weightSum = sum(weights)
@@ -79,7 +82,11 @@ export function splitError(mode: SplitMode, userIds: string[], values: SplitForm
   const ids = [...userIds].sort()
   const entered = ids.map(id => values[id])
   if (!ids.length || !strategy.isValid(entered, totalMinor, currency)) return strategy.invalidKey
-  return hasEmptyShare(entered.map(value => strategy.weight(value, currency)), totalMinor, ids.indexOf(payerId)) ? 'splitZeroShare' as const : null
+  const sharing = ids
+    .map(id => ({ id, weight: strategy.weight(values[id], currency) }))
+    .filter(entry => !(strategy.zeroExcludes && entry.weight === 0))
+  if (!sharing.length) return totalMinor > 0 ? strategy.invalidKey : null
+  return hasEmptyShare(sharing.map(entry => entry.weight), totalMinor, sharing.findIndex(entry => entry.id === payerId)) ? 'splitZeroShare' as const : null
 }
 
 export function splitValues(mode: SplitMode, splits: BaseSplit[] | undefined, currency: Currency | string): Record<string, string> {
