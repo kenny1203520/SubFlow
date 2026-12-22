@@ -15,6 +15,7 @@ import PasswordField from '../components/PasswordField.vue'
 import RoleSelect from '../components/RoleSelect.vue'
 import BaseCombobox from '../components/BaseCombobox.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
+import ChatPlatformsAdmin from '../components/ChatPlatformsAdmin.vue'
 import { localizeError } from '../api/errorMessage'
 import AuditFilterBar, { type AuditFilters } from '../components/AuditFilterBar.vue'
 import AuditLogList from '../components/AuditLogList.vue'
@@ -341,6 +342,7 @@ const fieldId = useId()
       <RouterLink v-if="can('system.roles.manage')" :to="{ name: 'admin-section', params: { section: 'roles' } }">{{ tr('roleManagement') }}</RouterLink>
       <RouterLink v-if="can('system.audit.read')" :to="{ name: 'admin-section', params: { section: 'audit' } }">{{ tr('auditLogs') }}</RouterLink>
       <RouterLink v-if="can('system.settings.manage')" :to="{ name: 'admin-section', params: { section: 'notification-emails' } }">{{ tr('failedNotificationEmails') }}</RouterLink>
+      <RouterLink v-if="can('system.settings.manage')" :to="{ name: 'admin-section', params: { section: 'chatbot' } }">{{ tr('chatPlatforms') }}</RouterLink>
     </nav>
     <p v-if="error" class="notice danger">{{ error }}</p>
     <p v-if="loading && section !== 'notification-emails' && section !== 'audit'" class="notice" role="status">{{ tr('processing') }}</p>
@@ -493,6 +495,7 @@ const fieldId = useId()
       <AuditFilterBar :model-value="auditFilters" @update:model-value="Object.assign(auditFilters, $event)" @apply="applyAuditFilters" @reset="resetAuditFilters" />
       <AuditLogList :logs="logs" :meta="logsMeta" :page-size="auditPageSize" :loading="auditLoading" :error="auditError" @retry="loadLogs" @page="setAuditPage" @update:page-size="setAuditPageSize" />
     </section>
+    <ChatPlatformsAdmin v-else-if="section === 'chatbot' && can('system.settings.manage')" />
     <section v-else class="card resource-error admin-access-denied" role="alert"><p>{{ tr('adminAccessDenied') }}</p></section>
     <ConfirmDialog :open="!!pendingConfirm" :title="pendingConfirm?.title || ''" :danger="pendingConfirm?.danger" :error="confirmError" @cancel="pendingConfirm = null" @confirm="runConfirm" />
   </section>

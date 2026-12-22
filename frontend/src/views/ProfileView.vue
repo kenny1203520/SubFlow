@@ -15,6 +15,7 @@ import type { Contact } from '../api/types'
 import CaptchaChallenge from '../components/CaptchaChallenge.vue'
 import OAuthProviderLogo from '../components/OAuthProviderLogo.vue'
 import ConfirmDialog from '../components/ConfirmDialog.vue'
+import ChatAccountsPanel from '../components/ChatAccountsPanel.vue'
 import { localizeError } from '../api/errorMessage'
 import type { OAuthProviderInfo } from '../stores/auth'
 
@@ -173,6 +174,7 @@ async function toggleProvider(name: string) {
                 <p v-if="contactError" class="form-error contact-error" role="alert">{{ contactError }} <button v-if="contactsFailed" type="button" class="ghost" @click="loadContacts">{{ tr('retry') }}</button></p>
                 <div class="rows"><div v-for="contact in filteredContacts" :key="contact.id" class="row"><div class="grow"><strong>{{ contact.name }}</strong><small>{{ contact.email }}</small></div><button type="button" class="ghost" @click="editContact(contact)">{{ tr('edit') }}</button><button type="button" class="ghost danger-text" @click="deleteContact(contact)">{{ tr('deleteContactAction') }}</button></div><p v-if="!filteredContacts.length" class="empty-inline">{{ tr('noContacts') }}</p></div>
             </section>
+            <ChatAccountsPanel />
             <section v-if="providers.length" class="card form-card profile-providers">
                 <div><p class="eyebrow">{{t.connectedProviders}}</p><h2>{{ t.connectedProviders }}</h2><p class="setting-description">{{ t.connectedProvidersDesc }}</p></div>
                 <div class="rows">
