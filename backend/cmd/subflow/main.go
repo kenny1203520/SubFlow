@@ -20,6 +20,7 @@ import (
 	"subflow/internal/adapters"
 	pbadapter "subflow/internal/adapters/pocketbase"
 	"subflow/internal/application"
+	"subflow/internal/chatbot"
 	"subflow/internal/config"
 	"subflow/internal/domain"
 	"subflow/internal/exchange"
@@ -262,6 +263,14 @@ func main() {
 			return passwordResetAvailable(e.App, base, context.Background())
 		}}).RegisterRoutes(e)
 		(&httpapi.CollaborationAPI{Service: &application.CollaborationService{Base: base, Events: events, Mailer: &mailer.Native{App: e.App}, Environment: runtime.Environment, ApplicationURL: func() string { return e.App.Settings().Meta.AppURL }}}).RegisterRoutes(e)
+		chat := &application.ChatService{Base: base, Platforms: chatbot.DefaultRegistry, ApplicationURL: func() string { return e.App.Settings().Meta.AppURL }}
+		chatDispatcher := chatbot.NewDispatcher(chat, chatbot.DefaultRegistry, nil)
+		(&httpapi.ChatAPI{Chat: chat, Dispatcher: chatDispatcher}).RegisterRoutes(e)
+		app.Cron().MustAdd("subflow_chat_prune", "40 3 * * *", guardBackground(background, "subflow_chat_prune", log.Printf, func(ctx context.Context) {
+			if pruneErr := chat.Prune(ctx); pruneErr != nil {
+				app.Logger().Warn("chat pruning failed", "error", pruneErr)
+			}
+		}))
 		web.Register(e)
 		if *setupLink == "" {
 				// Migrations only issue the link on a fresh database; until setup
@@ -279,6 +288,11 @@ func main() {
 			return err
 		}
 		ready.Store(true)
+		// Subscribed after completion, so upgrade writes are never announced.
+		chatEvents, _ := events.SubscribeAll(background)
+		go guardBackground(background, "chat_push", log.Printf, func(ctx context.Context) {
+			chatbot.NewObserver(chat, chatDispatcher.Factory()).Run(ctx, chatEvents)
+		})()
 		stopProgress()
 		if statusServer != nil {
 			// The upgrade is complete; a listener that fails to close surfaces
