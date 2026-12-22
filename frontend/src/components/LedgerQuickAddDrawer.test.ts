@@ -6,6 +6,7 @@ import { ref } from 'vue'
 import { pb } from '../pocketbase'
 import { useWorkspaceStore } from '../stores/workspace'
 import type { Expense } from '../api/types'
+import BaseCombobox from './BaseCombobox.vue'
 import LedgerQuickAddDrawer from './LedgerQuickAddDrawer.vue'
 
 vi.mock('../i18n', () => ({ useI18n: () => ({ tr: (key: string) => key, locale: ref('en'), formatDate: (value: string) => value }) }))
@@ -105,8 +106,22 @@ describe('quick add shares split', () => {
     })
     await wrapper.setProps({ open: true })
     await flushPromises()
-    const inputs = wrapper.findAll<HTMLInputElement>('.split-member input[type="number"]')
+    let inputs = wrapper.findAll<HTMLInputElement>('.split-member input[type="number"]')
     expect(inputs.map(input => [input.element.value, input.attributes('step'), input.attributes('min')])).toEqual([['1', '1', '1'], ['2', '1', '1']])
+    // Re-picking the current mode keeps the entries; another mode clears them.
+    const mode = wrapper.findAllComponents(BaseCombobox).find(box => box.attributes('label') === 'splitMode')!
+    const values = () => wrapper.findAll<HTMLInputElement>('.split-member input[type="number"]').map(input => input.element.value)
+    mode.vm.$emit('update:modelValue', 'shares')
+    await flushPromises()
+    expect(values()).toEqual(['1', '2'])
+    mode.vm.$emit('update:modelValue', 'amount')
+    await flushPromises()
+    expect(values()).toEqual(['', ''])
+    mode.vm.$emit('update:modelValue', 'shares')
+    await flushPromises()
+    expect(values()).toEqual(['', ''])
+    await wrapper.findAll<HTMLInputElement>('.split-member input[type="number"]')[1]!.setValue('2')
+    inputs = wrapper.findAll<HTMLInputElement>('.split-member input[type="number"]')
     await inputs[0].setValue('0')
     expect(wrapper.get('.split-editor .form-error').text()).toBe('splitInvalidShares')
     await inputs[0].setValue('3')

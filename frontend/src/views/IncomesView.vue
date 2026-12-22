@@ -220,7 +220,7 @@ const fieldId = useId()
                 </section>
                 <section v-if="!personal || editing?.groupId" class="ledger-form-section">
                     <div class="ledger-section-heading"><strong>{{ tr('splitMode') }}</strong></div>
-                    <label :for="`${fieldId}-6`">{{ tr('splitMode') }}<select :id="`${fieldId}-6`" v-model="form.splitMode">
+                    <label :for="`${fieldId}-6`">{{ tr('splitMode') }}<select :id="`${fieldId}-6`" v-model="form.splitMode" @change="form.values={}">
                             <option v-for="(strategy,mode) in splitStrategies" :key="mode" :value="mode">{{tr(strategy.labelKey)}}</option>
                         </select></label>
                     <fieldset class="split-editor">

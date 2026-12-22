@@ -127,6 +127,13 @@ function loadRecord(record: Expense | Income | Subscription) {
   form.values = splitValues(value.splitMode || 'equal', value.splits, value.currency)
 }
 
+// Weights typed for one mode mean nothing in another.
+function changeSplitMode(mode: string) {
+  if (mode === form.splitMode) return
+  form.splitMode = mode as SplitMode
+  form.values = {}
+}
+
 function splits() {
   return buildSplits(form.splitMode, selectedMembers.value.map(member => member.userId), form.values, form.currency)
 }
@@ -212,7 +219,7 @@ const fieldId = useId()
         </div>
       </section>
       <section v-if="!personal" class="ledger-form-section"><div class="ledger-section-heading"><strong>{{ tr('splitMode') }}</strong></div>
-        <BaseCombobox v-model="form.splitMode" :options="splitOptions" :label="tr('splitMode')" :allow-create="false" />
+        <BaseCombobox :model-value="form.splitMode" @update:model-value="changeSplitMode" :options="splitOptions" :label="tr('splitMode')" :allow-create="false" />
         <fieldset class="split-editor">
           <legend>{{ tr('participants') }}</legend>
           <label :for="`${fieldId}-1-${member.userId}`" v-for="member in members" :key="member.userId" class="split-member">
