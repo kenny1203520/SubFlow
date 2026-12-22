@@ -105,6 +105,10 @@ type message struct {
 	Caption    string          `json:"caption"`
 	ThreadID   int64           `json:"message_thread_id"`
 	IsTopic    bool            `json:"is_topic_message"`
+	// A group that becomes a supergroup is told its new id in the old chat,
+	// and the supergroup its old one.
+	MigrateTo   int64 `json:"migrate_to_chat_id"`
+	MigrateFrom int64 `json:"migrate_from_chat_id"`
 }
 
 type update struct {
@@ -134,6 +138,14 @@ func (p *platform) Receive(_ context.Context, inbound chatbot.Inbound) (chatbot.
 		return chatbot.Delivery{}, errBody
 	}
 	event := chatbot.Event{ID: strconv.FormatInt(body.ID, 10)}
+	if moved := body.Message; moved != nil && (moved.MigrateTo != 0 || moved.MigrateFrom != 0) {
+		from, to := moved.Chat.ID, moved.MigrateTo
+		if to == 0 {
+			from, to = moved.MigrateFrom, moved.Chat.ID
+		}
+		event.ChatID, event.MovedTo = strconv.FormatInt(from, 10), strconv.FormatInt(to, 10)
+		return chatbot.Delivery{Events: []chatbot.Event{event}}, nil
+	}
 	var from origin
 	var source *message
 	switch {

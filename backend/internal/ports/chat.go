@@ -23,6 +23,8 @@ type ChatBindingRepository interface {
 	BindingsByGroup(ctx context.Context, groupID string) ([]domain.ChatBinding, error)
 	SetBindingPush(ctx context.Context, id string, enabled bool) error
 	DeleteBinding(ctx context.Context, id string) error
+	// MoveChat renames a chat in its binding, participants and records.
+	MoveChat(ctx context.Context, platform, from, to string) error
 }
 
 type ChatIdentityRepository interface {

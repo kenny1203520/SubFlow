@@ -105,6 +105,14 @@ func (d *Dispatcher) refuse(ctx context.Context, platform, reason string, cause 
 // event answers one event. The error is for failures that a redelivery should
 // retry, which only happen before the event is claimed.
 func (d *Dispatcher) event(ctx context.Context, platform Platform, settings map[string]string, event Event) (Reply, error) {
+	if event.MovedTo != "" {
+		if event.ChatID == "" || len(event.ChatID) > maxEventID || len(event.MovedTo) > maxEventID {
+			return Reply{}, nil
+		}
+		// Moving twice changes nothing, so it needs no claim and a failure
+		// is left for the platform to redeliver.
+		return Reply{}, d.facade.MigrateChat(ctx, platform.Name(), event.ChatID, event.MovedTo)
+	}
 	identity := domain.ChatIdentity{Platform: platform.Name(), ExternalID: event.UserID, DisplayName: event.UserName}
 	if !event.Private {
 		// Before anything can drop the event, over-long or incomplete ones

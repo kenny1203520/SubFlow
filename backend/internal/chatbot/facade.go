@@ -23,6 +23,7 @@ type Facade interface {
 	BindGroup(ctx context.Context, identity domain.ChatIdentity, chatID, name string) (*domain.Group, error)
 	Unbind(ctx context.Context, identity domain.ChatIdentity, chatID string) error
 	SetPush(ctx context.Context, identity domain.ChatIdentity, chatID string, enabled bool) error
+	MigrateChat(ctx context.Context, platform, from, to string) error
 
 	Actor(ctx context.Context, identity domain.ChatIdentity, chatID, groupID string) (application.ChatActor, error)
 	Seen(ctx context.Context, actor application.ChatActor) error

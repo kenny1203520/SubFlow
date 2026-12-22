@@ -238,3 +238,16 @@ func TestDispatch(t *testing.T) {
 		t.Error("refusal was not audited:", facade.Audits)
 	}
 }
+
+func TestSupergroupUpgradeMovesTheChat(t *testing.T) {
+	p := adapter(kittest.NewRecorder())
+	for _, body := range []string{
+		`{"update_id":1,"message":{"message_id":1,"chat":{"id":-4001,"type":"group"},"date":1,"migrate_to_chat_id":-1005002}}`,
+		`{"update_id":2,"message":{"message_id":1,"sender_chat":{"id":-1005002},"chat":{"id":-1005002,"type":"supergroup"},"date":1,"migrate_from_chat_id":-4001}}`,
+	} {
+		events := receive(t, p, body).Events
+		if len(events) != 1 || events[0].ChatID != "-4001" || events[0].MovedTo != "-1005002" || events[0].Text != "" {
+			t.Errorf("events = %+v", events)
+		}
+	}
+}

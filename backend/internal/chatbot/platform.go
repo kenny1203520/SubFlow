@@ -46,6 +46,10 @@ type Event struct {
 	Private bool
 	// ReplyToken is whatever the adapter needs to answer this event.
 	ReplyToken string
+	// MovedTo is set when the platform replaced ChatID with another id, as
+	// Telegram does when a group becomes a supergroup. Such an event carries
+	// no command and its binding follows the chat.
+	MovedTo string
 }
 
 // Button either sends Command back to the bot or opens URL.
