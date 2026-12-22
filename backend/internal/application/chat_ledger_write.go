@@ -303,32 +303,41 @@ func (s *ChatService) deleteChatExpense(ctx context.Context, actor ChatActor, id
 	if err := s.Base.groupPermission(ctx, actor.MemberID, actor.GroupID, permission); err != nil {
 		return nil, err
 	}
-	if err := s.Base.removeExpense(ctx, actor.MemberID, expense); err != nil {
+	err = s.Base.Stores.Transactions.Within(ctx, func(tx context.Context) error {
+		if err := s.Base.removeExpense(tx, actor.MemberID, expense); err != nil {
+			return err
+		}
+		return s.Base.Stores.Chat.DeleteRecord(tx, id)
+	})
+	if err != nil {
 		return nil, err
 	}
-	return expense, s.Base.Stores.Chat.DeleteRecord(ctx, id)
+	return expense, nil
 }
 
 // Settle records that the actor repaid another member. Only linked accounts
 // may; the group's own settlement rules then apply.
 func (s *ChatService) Settle(ctx context.Context, actor ChatActor, toMemberID string, amountMinor int64) (*domain.Settlement, ChatActor, error) {
 	joined := actor
+	var value *domain.Settlement
 	err := actor.Allows(ChatSettle)
 	if err == nil {
+		// One transaction: a refused repayment leaves no member behind, and a
+		// recorded one always knows its chat.
 		err = s.Base.Stores.Transactions.Within(ctx, func(tx context.Context) error {
-			var joinErr error
-			joined, joinErr = s.ensureMember(tx, actor)
-			return joinErr
+			var err error
+			if joined, err = s.ensureMember(tx, actor); err != nil {
+				return err
+			}
+			if value, err = s.Base.CreateSettlement(tx, joined.MemberID, domain.Settlement{GroupID: actor.GroupID, FromUserID: joined.MemberID, ToUserID: toMemberID, AmountMinor: amountMinor, SettledOn: s.today()}); err != nil {
+				return err
+			}
+			return s.Base.Stores.Chat.CreateRecord(tx, &domain.ChatRecord{RecordID: value.ID, Kind: domain.ChatRecordSettlement, GroupID: actor.GroupID, UserID: joined.MemberID, Platform: actor.Identity.Platform, ChatID: actor.ChatID})
 		})
 	}
 	if err != nil {
+		// CreateSettlement's own refusal row is rolled back with the rest.
 		return nil, actor, s.Base.auditedFailure(ctx, actor.AuditID(), actor.GroupID, "settlement.created", "settlement", "", failureReason(err), err)
 	}
-	// CreateSettlement audits its own refusals.
-	value, err := s.Base.CreateSettlement(ctx, joined.MemberID, domain.Settlement{GroupID: actor.GroupID, FromUserID: joined.MemberID, ToUserID: toMemberID, AmountMinor: amountMinor, SettledOn: s.today()})
-	if err != nil {
-		return nil, joined, err
-	}
-	err = s.Base.Stores.Chat.CreateRecord(ctx, &domain.ChatRecord{RecordID: value.ID, Kind: domain.ChatRecordSettlement, GroupID: actor.GroupID, UserID: joined.MemberID, Platform: actor.Identity.Platform, ChatID: actor.ChatID})
-	return value, joined, err
+	return value, joined, nil
 }

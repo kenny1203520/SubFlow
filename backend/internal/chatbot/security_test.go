@@ -173,3 +173,32 @@ func TestRefusedWebSessionRequestsAreAudited(t *testing.T) {
 	f.expect("room", "ann", "/unbind", "unbound")
 	refused(session.Token, "not_bound")
 }
+
+func TestRefusedSettlementDoesNotAddAMember(t *testing.T) {
+	f, group := linkedRoom(t)
+	ctx := context.Background()
+	f.link("cat", f.users[0])
+	actor, err := f.chat.Actor(ctx, identity("cat"), "room", group)
+	if err != nil {
+		t.Fatal(err)
+	}
+	failures := f.audits("settlement.created", "failure")
+	if _, _, err := f.chat.Settle(ctx, actor, "nobody000000000", 100); err == nil {
+		t.Fatal("settled with nobody")
+	}
+	if _, _, err := f.chat.Settle(ctx, actor, f.users[1], 0); err == nil {
+		t.Fatal("settled nothing")
+	}
+	if f.isMember(group, f.users[0]) || f.count("settlements", "") != 0 || f.count("chat_records", "") != 0 {
+		t.Fatal("a refused settlement left data behind")
+	}
+	if f.audits("settlement.created", "failure") != failures+2 || f.audits("member.joined", "success") != 0 {
+		t.Fatal("audit rows are wrong")
+	}
+	if _, _, err := f.chat.Settle(ctx, actor, f.users[1], 100); err != nil {
+		t.Fatal(err)
+	}
+	if !f.isMember(group, f.users[0]) || f.count("settlements", "") != 1 || f.count("chat_records", "kind='settlement'") != 1 {
+		t.Fatal("the settlement is incomplete")
+	}
+}
