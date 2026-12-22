@@ -24,6 +24,7 @@ import NotificationCenterView from './views/NotificationCenterView.vue'
 import HomeView from './views/HomeView.vue'
 import MoreView from './views/MoreView.vue'
 import NotFoundView from './views/NotFoundView.vue'
+import ChatWebView from './views/ChatWebView.vue'
 
 export const routes: RouteRecordRaw[] = [
   { path: '/setup', name: 'setup', component: SetupView, meta: { public: true } },
@@ -31,6 +32,8 @@ export const routes: RouteRecordRaw[] = [
   { path: '/auth/reset-password', name: 'auth-reset-password', component: AuthView, meta: { public: true } },
   { path: '/auth/confirm-email-change', name: 'auth-confirm-email-change', component: AuthView, meta: { public: true } },
   { path: '/share/:token', name: 'share', component: ShareView, meta: { public: true } },
+  // Opened from a chat, with its own token instead of a login.
+  { path: '/chat-web', name: 'chat-web', component: ChatWebView, meta: { public: true, standalone: true } },
   { path: '/invite/:token', name: 'invite', component: InviteView },
   { path: '/', redirect: { name: 'home' } },
   { path: '/home', name: 'home', component: HomeView },
