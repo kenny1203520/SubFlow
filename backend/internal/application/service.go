@@ -3,6 +3,7 @@ package application
 import (
 	"context"
 	"errors"
+	"maps"
 	"fmt"
 	"strings"
 	"time"
@@ -715,11 +716,23 @@ func (s *Service) ListSubscriptions(ctx context.Context, userID, groupID string,
 	}
 	return result, err
 }
+// UpdateSubscription writes exactly one failure audit for whatever stops the update;
+// the details map carries anything the refusing step wants recorded.
 func (s *Service) UpdateSubscription(ctx context.Context, userID string, v domain.Subscription) (*domain.Subscription, error) {
 	current, err := s.Stores.Subscriptions.Get(ctx, v.ID)
 	if err != nil {
-		return nil, err
+		return nil, s.auditedFailure(ctx, userID, "", "subscription.updated", "subscription", v.ID, failureReason(err), err)
 	}
+	details := map[string]any{}
+	updated, err := s.updateSubscription(ctx, userID, current, v, details)
+	if err != nil {
+		return nil, s.auditedFailureDetails(ctx, userID, current.GroupID, "subscription.updated", "subscription", current.ID, details, err)
+	}
+	return updated, nil
+}
+
+func (s *Service) updateSubscription(ctx context.Context, userID string, current *domain.Subscription, v domain.Subscription, details map[string]any) (*domain.Subscription, error) {
+	var err error
 	v.GroupID = current.GroupID
 	v.OwnerID = current.OwnerID
 	if v.PaidBy == "" {
@@ -783,7 +796,7 @@ func (s *Service) UpdateSubscription(ctx context.Context, userID string, v domai
 		}
 		v.Splits, err = domain.CanonicalSplits(v.AmountMinor, v.PaidBy, v.SplitMode, v.Splits, members)
 		if err != nil {
-			return nil, s.auditedFailure(ctx, userID, v.GroupID, "subscription.updated", "subscription", v.ID, failureReason(err), err)
+			return nil, err
 		}
 		for i := range v.Splits {
 			v.Splits[i].BaseAmountMinor, err = domain.ConvertMinor(v.Splits[i].AmountMinor, v.Currency, v.BaseCurrency, v.RateScaled)
@@ -810,7 +823,8 @@ func (s *Service) UpdateSubscription(ctx context.Context, userID string, v domai
 		historical = effective.Before(current.NextBilling)
 		if historical {
 			if err = s.groupPermission(ctx, userID, current.GroupID, "ledger.records.historical_write"); err != nil {
-				return nil, s.auditedFailureDetails(ctx, userID, current.GroupID, "subscription.updated", "subscription", current.ID, historicalSubscriptionDetails(current, effective), err)
+				maps.Copy(details, historicalSubscriptionDetails(current, effective))
+				return nil, err
 			}
 			// A historical edit may target just that one period (one_off),
 			// or "this period onward" / "this period through some later
@@ -825,7 +839,8 @@ func (s *Service) UpdateSubscription(ctx context.Context, userID string, v domai
 		if scope == "future" && v.EndBillingAt != nil {
 			end := v.EndBillingAt.In(location)
 			if end.Before(effective) || !subscriptionBillingDateAllowed(*current, end, location, true) {
-				return nil, s.auditedFailureDetails(ctx, userID, current.GroupID, "subscription.updated", "subscription", current.ID, map[string]any{"effective_billing_at": effective.Format("2006-01-02"), "end_billing_at": end.Format("2006-01-02")}, domain.ErrInvalid)
+				maps.Copy(details, map[string]any{"effective_billing_at": effective.Format("2006-01-02"), "end_billing_at": end.Format("2006-01-02")})
+				return nil, domain.ErrInvalid
 			}
 			endBilling = &end
 		}
@@ -885,7 +900,7 @@ func (s *Service) UpdateSubscription(ctx context.Context, userID string, v domai
 		}
 		return s.audit(tx, userID, v.GroupID, "subscription.version_created", "subscription", v.ID, "success", encodeAuditSummary(versionDetails, nil))
 	}); err != nil {
-		return nil, s.auditedFailure(ctx, userID, current.GroupID, "subscription.updated", "subscription", current.ID, failureReason(err), err)
+		return nil, err
 	}
 	return &v, nil
 }
@@ -1143,11 +1158,23 @@ func (s *Service) ListExpenses(ctx context.Context, userID, groupID string, page
 	}
 	return result, nil
 }
+// UpdateExpense writes exactly one failure audit for whatever stops the update;
+// the details map carries anything the refusing step wants recorded.
 func (s *Service) UpdateExpense(ctx context.Context, userID string, v domain.Expense) (*domain.Expense, error) {
 	current, err := s.Stores.Expenses.Get(ctx, v.ID)
 	if err != nil {
-		return nil, err
+		return nil, s.auditedFailure(ctx, userID, "", "expense.updated", "expense", v.ID, failureReason(err), err)
 	}
+	details := map[string]any{}
+	updated, err := s.updateExpense(ctx, userID, current, v, details)
+	if err != nil {
+		return nil, s.auditedFailureDetails(ctx, userID, current.GroupID, "expense.updated", "expense", current.ID, details, err)
+	}
+	return updated, nil
+}
+
+func (s *Service) updateExpense(ctx context.Context, userID string, current *domain.Expense, v domain.Expense, details map[string]any) (*domain.Expense, error) {
+	var err error
 	historicalUpdate := false
 	v.GroupID = current.GroupID
 	v.OwnerID = current.OwnerID
@@ -1186,7 +1213,8 @@ func (s *Service) UpdateExpense(ctx context.Context, userID string, v domain.Exp
 		historicalUpdate = currentHistorical || requestedHistorical
 		if historicalUpdate {
 			if err = s.groupPermission(ctx, userID, current.GroupID, "ledger.records.historical_write"); err != nil {
-				return nil, s.auditedFailureDetails(ctx, userID, current.GroupID, "expense.updated", "expense", current.ID, map[string]any{"current": historicalExpenseDetails(current), "requested": historicalExpenseDetails(&v)}, err)
+				maps.Copy(details, map[string]any{"current": historicalExpenseDetails(current), "requested": historicalExpenseDetails(&v)})
+				return nil, err
 			}
 		}
 		members, memberErr := s.memberIDs(ctx, current.GroupID)
@@ -1203,7 +1231,7 @@ func (s *Service) UpdateExpense(ctx context.Context, userID string, v domain.Exp
 		}
 		v.Splits, err = domain.CanonicalSplits(v.AmountMinor, v.PaidBy, v.SplitMode, v.Splits, members)
 		if err != nil {
-			return nil, s.auditedFailure(ctx, userID, v.GroupID, "expense.updated", "expense", v.ID, failureReason(err), err)
+			return nil, err
 		}
 	}
 	if v.Currency == "" {
@@ -1248,7 +1276,7 @@ func (s *Service) UpdateExpense(ctx context.Context, userID string, v domain.Exp
 		}
 		return s.audit(tx, userID, v.GroupID, "expense.updated", "expense", v.ID, "success", historicalExpenseChangeSummary(current, &v))
 	}); err != nil {
-		return nil, s.auditedFailure(ctx, userID, current.GroupID, "expense.updated", "expense", current.ID, failureReason(err), err)
+		return nil, err
 	}
 	return &v, nil
 }

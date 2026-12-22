@@ -308,3 +308,69 @@ func TestZeroRowsAreDroppedFromStoredSplits(t *testing.T) {
 	}
 }
 
+func TestEveryRejectedUpdateIsAuditedOnce(t *testing.T) {
+	f := newSharesFixture(t)
+	ctx := context.Background()
+	expense, err := f.service.CreateExpense(ctx, f.payer, f.expense(1, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	subscription, err := f.service.CreateSubscription(ctx, f.payer, domain.Subscription{
+		GroupID: f.group.ID, Name: "Video", AmountMinor: 900, Currency: domain.CurrencyTWD, PaidBy: f.payer,
+		SplitMode: domain.SplitShares, Splits: f.expense(1, 1).Splits, BillingCycle: domain.BillingMonthly,
+		StartsOn: f.service.Now(), Status: domain.SubscriptionActive,
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	users, err := f.app.FindCollectionByNameOrId("users")
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := core.NewRecord(users)
+	record.Set("email", "shares-outsider@example.com")
+	record.SetPassword("correct-horse-battery-staple")
+	if err = f.app.Save(record); err != nil {
+		t.Fatal(err)
+	}
+	outsider := record.Id
+	failures := map[string]int{}
+	expect := func(action string, err error) {
+		t.Helper()
+		if err == nil {
+			t.Fatalf("%s: expected a failure", action)
+		}
+		failures[action]++
+		if got := f.auditResults(t, action)["failure"]; got != failures[action] {
+			t.Fatalf("%s after %v: failure rows = %d, want %d", action, err, got, failures[action])
+		}
+	}
+	updateExpense := func(actor string, change func(*domain.Expense)) {
+		t.Helper()
+		v := f.expense(1, 1)
+		v.ID = expense.ID
+		change(&v)
+		_, err := f.service.UpdateExpense(ctx, actor, v)
+		expect("expense.updated", err)
+	}
+	updateExpense(f.payer, func(v *domain.Expense) { v.ID = "missing00000000" })
+	updateExpense(outsider, func(*domain.Expense) {})
+	updateExpense(f.payer, func(v *domain.Expense) { v.CategoryID = "missing00000000" })
+	updateExpense(f.payer, func(v *domain.Expense) { v.ExchangeRate = "not a rate" })
+	updateExpense(f.payer, func(v *domain.Expense) { v.Title = "" })
+
+	updateSubscription := func(actor string, change func(*domain.Subscription)) {
+		t.Helper()
+		v := *subscription
+		v.Splits = f.expense(1, 1).Splits
+		change(&v)
+		_, err := f.service.UpdateSubscription(ctx, actor, v)
+		expect("subscription.updated", err)
+	}
+	updateSubscription(f.payer, func(v *domain.Subscription) { v.ID = "missing00000000" })
+	updateSubscription(outsider, func(*domain.Subscription) {})
+	updateSubscription(f.payer, func(v *domain.Subscription) { v.BillingCycle = "fortnightly" })
+	updateSubscription(f.payer, func(v *domain.Subscription) { v.CategoryID = "missing00000000" })
+	updateSubscription(f.payer, func(v *domain.Subscription) { v.Name = "" })
+	updateSubscription(f.payer, func(v *domain.Subscription) { v.EffectiveBillingAt = v.NextBilling.AddDate(0, 0, 3) })
+}
