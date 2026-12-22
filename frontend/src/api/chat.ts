@@ -10,6 +10,8 @@ export interface ChatPlatform {
   settings: Record<string, string>
   secretsSet: Record<string, boolean>
   webhookPath: string
+  /** Empty until a public application URL is configured. */
+  webhookUrl: string
 }
 export interface ChatPlatformInput { enabled: boolean; secrets: Record<string, string>; settings: Record<string, string> }
 export interface ChatBinding { id: string; platform: string; groupId: string; pushEnabled: boolean; createdAt: string }

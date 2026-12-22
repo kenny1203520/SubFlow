@@ -350,10 +350,13 @@ func (a *ChatAPI) webUpdateExpense(e *core.RequestEvent) error {
 type chatPlatformResponse struct {
 	application.ChatPlatformView
 	WebhookPath string `json:"webhookPath"`
+	// WebhookURL is empty until a public application URL is configured.
+	WebhookURL string `json:"webhookUrl"`
 }
 
-func platformResponse(view application.ChatPlatformView) chatPlatformResponse {
-	return chatPlatformResponse{ChatPlatformView: view, WebhookPath: chatWebhookPath + view.Name}
+func (a *ChatAPI) platformResponse(view application.ChatPlatformView) chatPlatformResponse {
+	path := chatWebhookPath + view.Name
+	return chatPlatformResponse{ChatPlatformView: view, WebhookPath: path, WebhookURL: a.Chat.PublicURL(path)}
 }
 
 func (a *ChatAPI) listPlatforms(e *core.RequestEvent) error {
@@ -363,7 +366,7 @@ func (a *ChatAPI) listPlatforms(e *core.RequestEvent) error {
 	}
 	response := make([]chatPlatformResponse, len(views))
 	for i, view := range views {
-		response[i] = platformResponse(view)
+		response[i] = a.platformResponse(view)
 	}
 	return ok(e, http.StatusOK, response, nil)
 }
@@ -382,7 +385,7 @@ func (a *ChatAPI) savePlatform(e *core.RequestEvent) error {
 	if err != nil {
 		return fail(e, err)
 	}
-	return ok(e, http.StatusOK, platformResponse(*view), nil)
+	return ok(e, http.StatusOK, a.platformResponse(*view), nil)
 }
 
 func (a *ChatAPI) listIdentities(e *core.RequestEvent) error {

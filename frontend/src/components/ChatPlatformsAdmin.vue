@@ -44,7 +44,6 @@ function fieldHelp(field: ChatPlatformField) {
 const secretHelp = (form: PlatformForm, field: ChatPlatformField) =>
   `${form.platform.secretsSet[field.key] ? tr('chatSecretStored') : tr('chatSecretEmpty')} ${fieldHelp(field)}`.trim()
 
-const webhookUrl = (platform: ChatPlatform) => new URL(platform.webhookPath, window.location.origin).toString()
 
 async function load() {
   loading.value = true
@@ -86,8 +85,8 @@ onMounted(load)
     <form v-for="form in forms" v-else :key="form.platform.platform" class="card form-card admin-form" :data-platform="form.platform.platform" @submit.prevent="save(form)">
       <h2>{{ chatPlatformName(form.platform.platform) }}</h2>
       <label :for="`${fieldId}-${form.platform.platform}-enabled`" class="check"><input :id="`${fieldId}-${form.platform.platform}-enabled`" v-model="form.enabled" type="checkbox"><span>{{ tr('chatPlatformEnabled') }}</span></label>
-      <label :for="`${fieldId}-${form.platform.platform}-webhook`">{{ tr('chatWebhookUrl') }}<input :id="`${fieldId}-${form.platform.platform}-webhook`" :value="webhookUrl(form.platform)" readonly autocomplete="off" spellcheck="false"></label>
-      <p class="field-help">{{ tr('chatWebhookHelp') }}</p>
+      <label :for="`${fieldId}-${form.platform.platform}-webhook`">{{ tr('chatWebhookUrl') }}<input :id="`${fieldId}-${form.platform.platform}-webhook`" :value="form.platform.webhookUrl || form.platform.webhookPath" readonly autocomplete="off" spellcheck="false"></label>
+      <p class="field-help">{{ form.platform.webhookUrl ? tr('chatWebhookHelp') : tr('chatWebhookNoUrl') }}</p>
       <template v-for="field in form.platform.fields" :key="field.key">
         <PasswordField v-if="field.secret" v-model="form.values[field.key]!" :label="fieldLabel(field)" autocomplete="off" :help="secretHelp(form, field)" />
         <label v-else :for="`${fieldId}-${form.platform.platform}-${field.key}`">{{ fieldLabel(field) }}<input :id="`${fieldId}-${form.platform.platform}-${field.key}`" v-model="form.values[field.key]" :name="field.key" autocomplete="off" maxlength="2048" :required="form.enabled && field.required"></label>

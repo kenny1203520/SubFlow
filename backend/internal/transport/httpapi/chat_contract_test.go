@@ -53,7 +53,7 @@ func TestChatWebContractFixtureMatchesAdapters(t *testing.T) {
 		}
 	}
 
-	raw, err := json.Marshal(platformResponse(application.ChatPlatformView{}))
+	raw, err := json.Marshal((&ChatAPI{Chat: chat}).platformResponse(application.ChatPlatformView{}))
 	if err != nil {
 		t.Fatal(err)
 	}

@@ -38,7 +38,7 @@ describe('contract with the chat adapters', () => {
   })
 
   it('reads exactly the settings response the server sends', () => {
-    const expected: Record<keyof ChatPlatform, true> = { platform: true, fields: true, enabled: true, settings: true, secretsSet: true, webhookPath: true }
+    const expected: Record<keyof ChatPlatform, true> = { platform: true, fields: true, enabled: true, settings: true, secretsSet: true, webhookPath: true, webhookUrl: true }
     expect(contract.platformResponseKeys).toEqual(Object.keys(expected).sort())
   })
 
