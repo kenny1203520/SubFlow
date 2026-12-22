@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { onMounted, reactive, ref, useId } from 'vue'
 import { ApiClient } from '../api/client'
-import { ChatSettingsApi, chatPlatformName, type ChatPlatform, type ChatPlatformField } from '../api/chat'
+import { ChatSettingsApi, chatFieldKeys, chatPlatformName, type ChatPlatform, type ChatPlatformField } from '../api/chat'
 import { localizeError } from '../api/errorMessage'
 import { useAuthStore } from '../stores/auth'
 import { useI18n } from '../i18n'
@@ -30,10 +30,19 @@ function toForm(platform: ChatPlatform): PlatformForm {
 }
 
 function fieldLabel(field: ChatPlatformField) {
-  const key = `chatField${field.key.charAt(0).toUpperCase()}${field.key.slice(1)}`
+  const key = chatFieldKeys(field.key).label
   const label = trMaybe(key)
   return label === key ? field.key : label
 }
+
+function fieldHelp(field: ChatPlatformField) {
+  const key = chatFieldKeys(field.key).help
+  const help = trMaybe(key)
+  return help === key ? '' : help
+}
+
+const secretHelp = (form: PlatformForm, field: ChatPlatformField) =>
+  `${form.platform.secretsSet[field.key] ? tr('chatSecretStored') : tr('chatSecretEmpty')} ${fieldHelp(field)}`.trim()
 
 const webhookUrl = (platform: ChatPlatform) => new URL(platform.webhookPath, window.location.origin).toString()
 
@@ -80,8 +89,9 @@ onMounted(load)
       <label :for="`${fieldId}-${form.platform.platform}-webhook`">{{ tr('chatWebhookUrl') }}<input :id="`${fieldId}-${form.platform.platform}-webhook`" :value="webhookUrl(form.platform)" readonly autocomplete="off" spellcheck="false"></label>
       <p class="field-help">{{ tr('chatWebhookHelp') }}</p>
       <template v-for="field in form.platform.fields" :key="field.key">
-        <PasswordField v-if="field.secret" v-model="form.values[field.key]!" :label="fieldLabel(field)" autocomplete="off" :help="form.platform.secretsSet[field.key] ? tr('chatSecretStored') : tr('chatSecretEmpty')" />
+        <PasswordField v-if="field.secret" v-model="form.values[field.key]!" :label="fieldLabel(field)" autocomplete="off" :help="secretHelp(form, field)" />
         <label v-else :for="`${fieldId}-${form.platform.platform}-${field.key}`">{{ fieldLabel(field) }}<input :id="`${fieldId}-${form.platform.platform}-${field.key}`" v-model="form.values[field.key]" :name="field.key" autocomplete="off" maxlength="2048" :required="form.enabled && field.required"></label>
+        <p v-if="!field.secret && fieldHelp(field)" class="field-help">{{ fieldHelp(field) }}</p>
       </template>
       <p v-if="form.error" class="form-error" role="alert">{{ form.error }}</p>
       <div class="form-actions"><button class="primary" type="submit" :disabled="form.saving">{{ form.saving ? tr('processing') : tr('saveChanges') }}</button><span v-if="form.saved" class="success" role="status">{{ tr('saved') }}</span></div>

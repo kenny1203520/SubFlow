@@ -159,7 +159,7 @@ func TestPushKeepsToFiveMessages(t *testing.T) {
 
 func TestMiniAppAddress(t *testing.T) {
 	p := adapter(kittest.NewRecorder())
-	if address, ok := p.MiniAppAddress("https://subflow.example/chat-web#binding=b1", "b1"); !ok || address != "https://liff.line.me/1234567890-AbCdEfGh#binding=b1" {
+	if address, ok := p.MiniAppAddress("https://subflow.example/chat-web#binding=b1", "b1"); !ok || address != "https://liff.line.me/1234567890-AbCdEfGh?binding=b1&liffId=1234567890-AbCdEfGh&platform=line" {
 		t.Error(address, ok)
 	}
 	p.loginAppID = ""

@@ -9,8 +9,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
 	"regexp"
-	"strings"
 	"time"
 
 	"subflow/internal/chatbot"
@@ -287,13 +287,15 @@ func flexButtons(buttons []chatbot.Button) []map[string]any {
 	return result
 }
 
-// MiniAppAddress implements chatbot.MiniAppLinker. LIFF carries the fragment
-// over to the endpoint URL, which must be the chat web page, so that page reads
-// the binding as it does from any other link.
-func (p *platform) MiniAppAddress(webURL, _ string) (string, bool) {
-	_, fragment, found := strings.Cut(webURL, "#")
-	if p.liffID == "" || p.loginAppID == "" || !found {
+// MiniAppAddress implements chatbot.MiniAppLinker. LIFF carries the query over
+// to the endpoint URL, which must be the chat web page. Nothing else tells that
+// page it is inside LIFF, so the query names the platform and the LIFF app. It
+// is a query and not a fragment because it must survive LINE's login redirect,
+// and it holds no secret.
+func (p *platform) MiniAppAddress(_, bindingID string) (string, bool) {
+	if p.liffID == "" || p.loginAppID == "" || bindingID == "" {
 		return "", false
 	}
-	return "https://liff.line.me/" + p.liffID + "#" + fragment, true
+	query := url.Values{"platform": {Name}, "binding": {bindingID}, "liffId": {p.liffID}}
+	return "https://liff.line.me/" + p.liffID + "?" + query.Encode(), true
 }

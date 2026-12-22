@@ -1,0 +1,93 @@
+{
+  "platforms": {
+    "discord": [
+      {
+        "key": "bot_token",
+        "secret": true,
+        "required": true
+      },
+      {
+        "key": "public_key",
+        "secret": false,
+        "required": true
+      },
+      {
+        "key": "application_id",
+        "secret": false,
+        "required": true
+      },
+      {
+        "key": "timezone",
+        "secret": false,
+        "required": false
+      }
+    ],
+    "line": [
+      {
+        "key": "channel_secret",
+        "secret": true,
+        "required": true
+      },
+      {
+        "key": "channel_access_token",
+        "secret": true,
+        "required": true
+      },
+      {
+        "key": "liff_id",
+        "secret": false,
+        "required": false
+      },
+      {
+        "key": "login_channel_id",
+        "secret": false,
+        "required": false
+      },
+      {
+        "key": "timezone",
+        "secret": false,
+        "required": false
+      }
+    ],
+    "telegram": [
+      {
+        "key": "bot_token",
+        "secret": true,
+        "required": true
+      },
+      {
+        "key": "webhook_secret",
+        "secret": true,
+        "required": true
+      },
+      {
+        "key": "bot_username",
+        "secret": false,
+        "required": true
+      },
+      {
+        "key": "mini_app_name",
+        "secret": false,
+        "required": false
+      },
+      {
+        "key": "timezone",
+        "secret": false,
+        "required": false
+      }
+    ]
+  },
+  "platformResponseKeys": [
+    "enabled",
+    "fields",
+    "platform",
+    "secretsSet",
+    "settings",
+    "webhookPath"
+  ],
+  "bindingId": "bindingid000001",
+  "miniApps": {
+    "line": "https://liff.line.me/1234567890-AbCdEfGh?binding=bindingid000001&liffId=1234567890-AbCdEfGh&platform=line",
+    "telegram": "https://t.me/subflow_bot/ledger?startapp=bindingid000001"
+  }
+}
