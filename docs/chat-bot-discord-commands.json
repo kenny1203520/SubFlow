@@ -1,0 +1,246 @@
+[
+  {
+    "name": "help",
+    "type": 1,
+    "description": "顯示指令說明",
+    "integration_types": [
+      0
+    ],
+    "contexts": [
+      0,
+      1
+    ]
+  },
+  {
+    "name": "new",
+    "type": 1,
+    "description": "開新群組",
+    "integration_types": [
+      0
+    ],
+    "contexts": [
+      0,
+      1
+    ],
+    "options": [
+      {
+        "name": "args",
+        "type": 3,
+        "description": "名稱 [幣別]",
+        "required": true
+      }
+    ]
+  },
+  {
+    "name": "bind",
+    "type": 1,
+    "description": "綁定既有的 SubFlow 群組",
+    "integration_types": [
+      0
+    ],
+    "contexts": [
+      0,
+      1
+    ],
+    "options": [
+      {
+        "name": "args",
+        "type": 3,
+        "description": "群組名稱",
+        "required": true
+      }
+    ]
+  },
+  {
+    "name": "add",
+    "type": 1,
+    "description": "記一筆支出",
+    "integration_types": [
+      0
+    ],
+    "contexts": [
+      0,
+      1
+    ],
+    "options": [
+      {
+        "name": "args",
+        "type": 3,
+        "description": "金額 [幣別] 品項 [@成員]",
+        "required": true
+      }
+    ]
+  },
+  {
+    "name": "list",
+    "type": 1,
+    "description": "最近的明細",
+    "integration_types": [
+      0
+    ],
+    "contexts": [
+      0,
+      1
+    ]
+  },
+  {
+    "name": "edit",
+    "type": 1,
+    "description": "修改支出",
+    "integration_types": [
+      0
+    ],
+    "contexts": [
+      0,
+      1
+    ],
+    "options": [
+      {
+        "name": "args",
+        "type": 3,
+        "description": "代號 [金額] [品項]",
+        "required": true
+      }
+    ]
+  },
+  {
+    "name": "delete",
+    "type": 1,
+    "description": "刪除支出",
+    "integration_types": [
+      0
+    ],
+    "contexts": [
+      0,
+      1
+    ],
+    "options": [
+      {
+        "name": "args",
+        "type": 3,
+        "description": "代號",
+        "required": true
+      }
+    ]
+  },
+  {
+    "name": "balance",
+    "type": 1,
+    "description": "查餘額",
+    "integration_types": [
+      0
+    ],
+    "contexts": [
+      0,
+      1
+    ]
+  },
+  {
+    "name": "settle",
+    "type": 1,
+    "description": "結算建議",
+    "integration_types": [
+      0
+    ],
+    "contexts": [
+      0,
+      1
+    ]
+  },
+  {
+    "name": "paid",
+    "type": 1,
+    "description": "記錄還款",
+    "integration_types": [
+      0
+    ],
+    "contexts": [
+      0,
+      1
+    ],
+    "options": [
+      {
+        "name": "args",
+        "type": 3,
+        "description": "金額 成員",
+        "required": true
+      }
+    ]
+  },
+  {
+    "name": "web",
+    "type": 1,
+    "description": "開啟網頁",
+    "integration_types": [
+      0
+    ],
+    "contexts": [
+      0,
+      1
+    ]
+  },
+  {
+    "name": "link",
+    "type": 1,
+    "description": "連結 SubFlow 帳號（限私訊）",
+    "integration_types": [
+      0
+    ],
+    "contexts": [
+      0,
+      1
+    ],
+    "options": [
+      {
+        "name": "args",
+        "type": 3,
+        "description": "代碼 [confirm]",
+        "required": false
+      }
+    ]
+  },
+  {
+    "name": "unlink",
+    "type": 1,
+    "description": "取消帳號連結",
+    "integration_types": [
+      0
+    ],
+    "contexts": [
+      0,
+      1
+    ]
+  },
+  {
+    "name": "unbind",
+    "type": 1,
+    "description": "解除此頻道的群組綁定",
+    "integration_types": [
+      0
+    ],
+    "contexts": [
+      0,
+      1
+    ]
+  },
+  {
+    "name": "push",
+    "type": 1,
+    "description": "新紀錄通知",
+    "integration_types": [
+      0
+    ],
+    "contexts": [
+      0,
+      1
+    ],
+    "options": [
+      {
+        "name": "args",
+        "type": 3,
+        "description": "on 或 off",
+        "required": true
+      }
+    ]
+  }
+]
