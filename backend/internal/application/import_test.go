@@ -601,3 +601,31 @@ func TestImportMatchesEachRecordOnce(t *testing.T) {
 		t.Fatalf("statuses = %v", statuses)
 	}
 }
+
+func TestImportRequiresReadPermissionPerRowKind(t *testing.T) {
+	f := newSharesFixture(t)
+	ctx := context.Background()
+	role, err := f.service.CreateGroupRole(ctx, f.payer, domain.Role{GroupID: f.group.ID, Name: "Write only", Permissions: []string{"group.view", "ledger.expenses.write", "ledger.settlements.create"}})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := f.service.AssignGroupRole(ctx, f.payer, f.group.ID, f.other, role.ID); err != nil {
+		t.Fatal(err)
+	}
+	for name, data := range map[string]string{
+		"expense":    genericHeader + "2026-08-01,A,10,TWD," + otherName + "," + otherName + ",equal,,,\n",
+		"settlement": subflowSettlements("Settlement,2026-08-01,,50.00,TWD,," + otherName + " → " + payerName + ",,,"),
+	} {
+		options := genericOptions()
+		if name == "settlement" {
+			options = application.ImportOptions{}
+		}
+		preview, err := f.service.PreviewImport(ctx, f.other, f.group.ID, []byte(data), options)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if preview.CanCommit || !slices.Contains(preview.Rows[0].Errors, "forbidden") {
+			t.Errorf("%s preview = %+v", name, preview.Rows[0])
+		}
+	}
+}
