@@ -22,6 +22,7 @@ import (
 	"subflow/internal/application"
 	"subflow/internal/chatbot"
 	_ "subflow/internal/chatbot/discord"
+	_ "subflow/internal/chatbot/line"
 	_ "subflow/internal/chatbot/telegram"
 	"subflow/internal/config"
 	"subflow/internal/domain"
