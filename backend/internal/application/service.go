@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"maps"
+	"slices"
 	"fmt"
 	"strings"
 	"time"
@@ -1089,6 +1090,9 @@ func (s *Service) createExpense(ctx context.Context, userID string, v domain.Exp
 			return nil, err
 		}
 		v.BaseCurrency = group.Currency
+		if !slices.Contains(members, v.PaidBy) {
+			return nil, domain.ErrInvalid
+		}
 		if len(v.Splits) == 0 {
 			v.Splits = []*domain.ExpenseSplit{{BaseSplit: domain.BaseSplit{UserID: v.PaidBy, AmountMinor: v.AmountMinor}}}
 			v.SplitMode = domain.SplitAmount
@@ -1255,6 +1259,10 @@ func (s *Service) updateExpense(ctx context.Context, userID string, current *dom
 			return nil, groupErr
 		}
 		v.BaseCurrency = group.Currency
+		// A payer who has since left may stay; a new one must be a member.
+		if v.PaidBy != current.PaidBy && !slices.Contains(members, v.PaidBy) {
+			return nil, domain.ErrInvalid
+		}
 		if len(v.Splits) == 0 {
 			v.Splits = current.Splits
 		}
