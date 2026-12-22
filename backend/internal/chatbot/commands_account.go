@@ -2,6 +2,7 @@ package chatbot
 
 import (
 	"context"
+	"strings"
 
 	"subflow/internal/application"
 	"subflow/internal/domain"
@@ -18,14 +19,18 @@ func accountCommands(facade Facade) []Command {
 			func(_ context.Context, i *Invocation) (Reply, error) { return i.say("help"), nil }},
 		command{"link", Aliases{ZH: []string{"連結帳號", "綁定帳號"}, EN: []string{"link"}}, Requirement{Writes: true},
 			func(ctx context.Context, i *Invocation) (Reply, error) {
-				if !private(i) {
-					return i.say("private_only", "/link"), nil
+				// The code proves who is linking, so it counts only when
+				// nobody else can have read it.
+				if !i.Event.Private {
+					return i.say("link_private"), nil
 				}
-				url, err := facade.IssueLink(ctx, i.Identity)
-				if err != nil {
+				if len(i.Args) == 0 {
+					return i.say("link_help"), nil
+				}
+				if _, err := facade.LinkWithCode(ctx, i.Identity, strings.Join(i.Args, "")); err != nil {
 					return Reply{}, err
 				}
-				return Reply{Text: i.text("link"), Private: true, Buttons: []Button{{Label: i.text("link_button"), URL: url}}}, nil
+				return i.say("linked"), nil
 			}},
 		command{"unlink", Aliases{ZH: []string{"取消連結"}, EN: []string{"unlink"}}, Requirement{Account: true, Writes: true},
 			func(ctx context.Context, i *Invocation) (Reply, error) {

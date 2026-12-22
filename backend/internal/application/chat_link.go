@@ -7,82 +7,9 @@ import (
 	"subflow/internal/domain"
 )
 
-const chatLinkPath = "/chat-link"
-
-// IssueLink returns a one-time URL where a logged-in user claims the chat
-// identity. It must only reach the identity's own owner.
-func (s *ChatService) IssueLink(ctx context.Context, identity domain.ChatIdentity) (string, error) {
-	account, err := s.Account(ctx, identity)
-	if err != nil {
-		return "", err
-	}
-	if account != "" {
-		return "", withReason("already_linked", domain.ErrConflict)
-	}
-	token, err := s.issueToken(ctx, domain.ChatToken{Purpose: domain.ChatTokenLink, Platform: identity.Platform, ExternalID: identity.ExternalID, DisplayName: chatDisplayName(identity)})
-	if err != nil {
-		return "", err
-	}
-	return s.link(chatLinkPath, "token="+token)
-}
-
 type ChatGroupRef struct {
 	ID   string `json:"id"`
 	Name string `json:"name"`
-}
-
-// ChatLinkPreview tells the confirming user what they are about to claim.
-type ChatLinkPreview struct {
-	Platform    string         `json:"platform"`
-	DisplayName string         `json:"displayName"`
-	Groups      []ChatGroupRef `json:"groups"`
-}
-
-func (s *ChatService) PreviewLink(ctx context.Context, token string) (*ChatLinkPreview, error) {
-	value, err := s.openToken(ctx, domain.ChatTokenLink, token)
-	if err != nil {
-		return nil, err
-	}
-	rows, err := s.Base.Stores.Chat.Participations(ctx, value.Platform, value.ExternalID)
-	if err != nil {
-		return nil, err
-	}
-	preview := &ChatLinkPreview{Platform: value.Platform, DisplayName: value.DisplayName, Groups: []ChatGroupRef{}}
-	for _, row := range rows {
-		group, err := s.Base.Stores.Groups.Get(ctx, row.GroupID)
-		if err != nil {
-			return nil, err
-		}
-		preview.Groups = append(preview.Groups, ChatGroupRef{ID: group.ID, Name: group.Name})
-	}
-	return preview, nil
-}
-
-// ConfirmLink links the token's chat identity to the logged-in user and moves
-// the history of the identity's placeholders to them.
-func (s *ChatService) ConfirmLink(ctx context.Context, userID, token string) (*domain.ChatAccount, error) {
-	details := map[string]any{"method": "link"}
-	value, err := s.openToken(ctx, domain.ChatTokenLink, token)
-	if err != nil {
-		return nil, s.fail(ctx, userID, "", AuditChatLinked, details, err)
-	}
-	identity := domain.ChatIdentity{Platform: value.Platform, ExternalID: value.ExternalID, DisplayName: value.DisplayName}
-	for key, detail := range s.identityDetails(identity) {
-		details[key] = detail
-	}
-	var account *domain.ChatAccount
-	err = s.Base.Stores.Transactions.Within(ctx, func(tx context.Context) error {
-		if err := s.consumeToken(tx, value.ID); err != nil {
-			return err
-		}
-		var err error
-		account, err = s.linkIdentity(tx, userID, identity, details)
-		return err
-	})
-	if err != nil {
-		return nil, s.fail(ctx, userID, "", AuditChatLinked, details, err)
-	}
-	return account, nil
 }
 
 // AutoLink links an identity to the account that already signs in with the
@@ -96,6 +23,11 @@ func (s *ChatService) AutoLink(ctx context.Context, identity domain.ChatIdentity
 	if err != nil || account != "" {
 		return err
 	}
+	// Someone who unlinked stays unlinked until they link again themselves.
+	optedOut, err := s.Base.Stores.Chat.AutoLinkOptedOut(ctx, identity.Platform, identity.ExternalID)
+	if err != nil || optedOut {
+		return err
+	}
 	userID, err := s.Base.Stores.Chat.ExternalAuthUser(ctx, provider, identity.ExternalID)
 	if errors.Is(err, domain.ErrNotFound) {
 		return nil
@@ -105,47 +37,59 @@ func (s *ChatService) AutoLink(ctx context.Context, identity domain.ChatIdentity
 	}
 	details := s.identityDetails(identity)
 	details["method"] = "oauth"
+	var notice *domain.Notification
 	err = s.Base.Stores.Transactions.Within(ctx, func(tx context.Context) error {
-		_, err := s.linkIdentity(tx, userID, identity, details)
+		var err error
+		_, notice, err = s.linkIdentity(tx, userID, identity, details)
 		return err
 	})
 	if err != nil {
 		return s.fail(ctx, userID, "", AuditChatLinked, details, err)
 	}
+	s.Base.publishNotification(ctx, notice, "created")
 	return nil
 }
 
-func (s *ChatService) linkIdentity(tx context.Context, userID string, identity domain.ChatIdentity, details map[string]any) (*domain.ChatAccount, error) {
+// linkIdentity links and tells the account, so a link its owner did not make
+// is noticed. The notice is published by the caller after the commit.
+func (s *ChatService) linkIdentity(tx context.Context, userID string, identity domain.ChatIdentity, details map[string]any) (*domain.ChatAccount, *domain.Notification, error) {
 	user, err := s.Base.Stores.Users.Get(tx, userID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if user.Placeholder {
-		return nil, domain.ErrForbidden
+		return nil, nil, domain.ErrForbidden
 	}
 	existing, err := s.Base.Stores.Chat.Account(tx, identity.Platform, identity.ExternalID)
 	switch {
 	case err == nil && existing.UserID == userID:
-		return existing, nil
+		return existing, nil, s.Base.Stores.Chat.SetAutoLinkOptOut(tx, identity.Platform, identity.ExternalID, false)
 	case err == nil:
-		return nil, withReason("already_linked", domain.ErrConflict)
+		return nil, nil, withReason("already_linked", domain.ErrConflict)
 	case !errors.Is(err, domain.ErrNotFound):
-		return nil, err
+		return nil, nil, err
 	}
 	rows, err := s.Base.Stores.Chat.Participations(tx, identity.Platform, identity.ExternalID)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	for _, row := range rows {
 		if err := s.adopt(tx, userID, row); err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 	}
 	account := &domain.ChatAccount{Platform: identity.Platform, ExternalID: identity.ExternalID, UserID: userID, DisplayName: chatDisplayName(identity)}
 	if err := s.Base.Stores.Chat.CreateAccount(tx, account); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	return account, s.Base.audit(tx, userID, "", AuditChatLinked, chatResource, account.ID, "success", encodeAuditSummary(details, nil))
+	if err := s.Base.Stores.Chat.SetAutoLinkOptOut(tx, identity.Platform, identity.ExternalID, false); err != nil {
+		return nil, nil, err
+	}
+	notice, err := s.Base.createNotification(tx, userID, domain.NotificationCategorySecurity, "chat-identity-linked:"+account.ID, chatLinkedNotice, "", account.ID)
+	if err != nil {
+		return nil, nil, err
+	}
+	return account, notice, s.Base.audit(tx, userID, "", AuditChatLinked, chatResource, account.ID, "success", encodeAuditSummary(details, nil))
 }
 
 // adopt moves one placeholder's place in a group to the user: history,
@@ -275,6 +219,9 @@ func (s *ChatService) RemoveIdentity(ctx context.Context, userID, id string) err
 func (s *ChatService) unlink(ctx context.Context, account *domain.ChatAccount, details map[string]any) error {
 	err := s.Base.Stores.Transactions.Within(ctx, func(tx context.Context) error {
 		if err := s.Base.Stores.Chat.DeleteAccount(tx, account.ID); err != nil {
+			return err
+		}
+		if err := s.Base.Stores.Chat.SetAutoLinkOptOut(tx, account.Platform, account.ExternalID, true); err != nil {
 			return err
 		}
 		if err := s.forgetParticipation(tx, account); err != nil {

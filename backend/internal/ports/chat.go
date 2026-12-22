@@ -39,6 +39,8 @@ type ChatIdentityRepository interface {
 	// path lets them back in. ClearRemoved is for a real re-invitation.
 	MarkRemoved(ctx context.Context, groupID, userID string) error
 	ClearRemoved(ctx context.Context, groupID, userID string) error
+	SetAutoLinkOptOut(ctx context.Context, platform, externalID string, optedOut bool) error
+	AutoLinkOptedOut(ctx context.Context, platform, externalID string) (bool, error)
 	Removed(ctx context.Context, groupID, userID string) (bool, error)
 	RemovedGroups(ctx context.Context, userID string) ([]string, error)
 	// ExternalAuthUser finds the account an OAuth provider id signs in to.
@@ -56,6 +58,8 @@ type ChatRecordRepository interface {
 
 type ChatTokenRepository interface {
 	CreateToken(context.Context, *domain.ChatToken) error
+	// RevokeTokens marks a user's unused tokens of one purpose as used.
+	RevokeTokens(ctx context.Context, purpose, userID string, at time.Time) error
 	TokenByHash(ctx context.Context, hash string) (*domain.ChatToken, error)
 	// ConsumeToken marks an unused token used, or returns domain.ErrConflict.
 	// Call it inside a transaction.

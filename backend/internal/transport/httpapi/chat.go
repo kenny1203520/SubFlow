@@ -25,6 +25,7 @@ const (
 	maxChatBody       = 64 << 10
 	chatSessionLimit  = 20
 	chatRequestLimit  = 120
+	chatCodeLimit     = 5
 	chatRequestWindow = time.Minute
 )
 
@@ -36,11 +37,13 @@ type ChatAPI struct {
 
 	exchanges *auditflood.Limiter
 	requests  *auditflood.Limiter
+	codes     *auditflood.Limiter
 }
 
 func (a *ChatAPI) RegisterRoutes(e *core.ServeEvent) {
 	a.exchanges = auditflood.New(chatSessionLimit, chatRequestWindow)
 	a.requests = auditflood.New(chatRequestLimit, chatRequestWindow)
+	a.codes = auditflood.New(chatCodeLimit, 10*time.Minute)
 	bind := apis.RequireAuth("users")
 	e.Router.POST(chatWebhookPath+"{platform}", a.webhook)
 
@@ -56,8 +59,7 @@ func (a *ChatAPI) RegisterRoutes(e *core.ServeEvent) {
 	e.Router.PUT("/api/subflow/v1/system/chatbot/platforms/{platform}", a.savePlatform).Bind(bind)
 	e.Router.GET("/api/subflow/v1/chat/identities", a.listIdentities).Bind(bind)
 	e.Router.DELETE("/api/subflow/v1/chat/identities/{id}", a.removeIdentity).Bind(bind)
-	e.Router.POST("/api/subflow/v1/chat/link/preview", a.previewLink).Bind(bind)
-	e.Router.POST("/api/subflow/v1/chat/link/confirm", a.confirmLink).Bind(bind)
+	e.Router.POST("/api/subflow/v1/chat/link/codes", a.issueLinkCode).Bind(bind)
 	e.Router.GET("/api/subflow/v1/groups/{groupId}/chat-bindings", a.listBindings).Bind(bind)
 	e.Router.PATCH("/api/subflow/v1/groups/{groupId}/chat-bindings/{id}", a.updateBinding).Bind(bind)
 	e.Router.DELETE("/api/subflow/v1/groups/{groupId}/chat-bindings/{id}", a.deleteBinding).Bind(bind)
@@ -392,36 +394,15 @@ func (a *ChatAPI) removeIdentity(e *core.RequestEvent) error {
 	return noContent(e)
 }
 
-func linkToken(e *core.RequestEvent) (string, error) {
-	var body struct {
-		Token string `json:"token"`
+func (a *ChatAPI) issueLinkCode(e *core.RequestEvent) error {
+	if a.limited(e, a.codes, authID(e)) {
+		return tooMany(e)
 	}
-	err := decodeChatBody(e, &body)
-	return body.Token, err
-}
-
-func (a *ChatAPI) previewLink(e *core.RequestEvent) error {
-	token, err := linkToken(e)
+	code, err := a.Chat.IssueLinkCode(e.Request.Context(), authID(e))
 	if err != nil {
 		return chatError(e, err)
 	}
-	preview, err := a.Chat.PreviewLink(e.Request.Context(), token)
-	if err != nil {
-		return chatError(e, err)
-	}
-	return ok(e, http.StatusOK, preview, nil)
-}
-
-func (a *ChatAPI) confirmLink(e *core.RequestEvent) error {
-	token, err := linkToken(e)
-	if err != nil {
-		return chatError(e, rejectBody(e, a.Chat.Base, application.AuditChatLinked, "chatbot", ""))
-	}
-	account, err := a.Chat.ConfirmLink(e.Request.Context(), authID(e), token)
-	if err != nil {
-		return chatError(e, err)
-	}
-	return ok(e, http.StatusOK, account, nil)
+	return ok(e, http.StatusCreated, code, nil)
 }
 
 func (a *ChatAPI) listBindings(e *core.RequestEvent) error {

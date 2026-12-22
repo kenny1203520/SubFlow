@@ -1,0 +1,218 @@
+package application
+
+import (
+	"context"
+	"crypto/rand"
+	"errors"
+	"regexp"
+	"strings"
+	"sync"
+	"time"
+
+	"subflow/internal/domain"
+)
+
+// Linking a chat identity starts in the application: the signed-in user gets a
+// code and sends it to the bot in private. A link the bot issued instead could
+// be handed to someone else to confirm, giving the sender their account.
+
+const (
+	// chatCodeAlphabet is Crockford's base32: 32 symbols, none confusable.
+	chatCodeAlphabet = "0123456789ABCDEFGHJKMNPQRSTVWXYZ"
+	chatCodePrefix   = "SF"
+	chatCodeLength   = 10
+
+	chatCodeAttempts = 5
+	chatCodeWindow   = 10 * time.Minute
+)
+
+var chatCodePattern = regexp.MustCompile(`(?i)SF[- ]?[0-9A-Z]{5}[- ]?[0-9A-Z]{5}`)
+
+// ChatLinkCode is what the signed-in user sends to the bot.
+type ChatLinkCode struct {
+	Code      string    `json:"code"`
+	Command   string    `json:"command"`
+	ExpiresAt time.Time `json:"expiresAt"`
+}
+
+// normalizeChatCode accepts a code however it was retyped.
+func normalizeChatCode(value string) (string, bool) {
+	value = strings.ToUpper(strings.NewReplacer("-", "", " ", "").Replace(value))
+	body, ok := strings.CutPrefix(value, chatCodePrefix)
+	if !ok || len(body) != chatCodeLength {
+		return "", false
+	}
+	body = strings.NewReplacer("O", "0", "I", "1", "L", "1").Replace(body)
+	for _, symbol := range body {
+		if !strings.ContainsRune(chatCodeAlphabet, symbol) {
+			return "", false
+		}
+	}
+	return body, true
+}
+
+// IssueLinkCode replaces the user's linking code with a new one.
+func (s *ChatService) IssueLinkCode(ctx context.Context, userID string) (*ChatLinkCode, error) {
+	code, err := s.issueLinkCode(ctx, userID)
+	if err != nil {
+		return nil, s.fail(ctx, userID, "", AuditChatCodeIssued, nil, err)
+	}
+	return code, nil
+}
+
+func (s *ChatService) issueLinkCode(ctx context.Context, userID string) (*ChatLinkCode, error) {
+	if len(s.Base.ChatKey) == 0 {
+		return nil, domain.ErrConfiguration
+	}
+	user, err := s.Base.Stores.Users.Get(ctx, userID)
+	if err != nil {
+		return nil, err
+	}
+	if user.Placeholder {
+		return nil, domain.ErrForbidden
+	}
+	raw := make([]byte, chatCodeLength)
+	if _, err := rand.Read(raw); err != nil {
+		return nil, err
+	}
+	body := make([]byte, chatCodeLength)
+	for i, b := range raw {
+		body[i] = chatCodeAlphabet[int(b)%len(chatCodeAlphabet)]
+	}
+	expires := s.Base.Now().Add(ChatLinkTTL).UTC()
+	err = s.Base.Stores.Transactions.Within(ctx, func(tx context.Context) error {
+		if err := s.Base.Stores.Chat.RevokeTokens(tx, domain.ChatTokenLink, userID, s.Base.Now()); err != nil {
+			return err
+		}
+		if err := s.Base.Stores.Chat.CreateToken(tx, &domain.ChatToken{Purpose: domain.ChatTokenLink, UserID: userID, Hash: s.sign(domain.ChatTokenLink, string(body)), ExpiresAt: expires}); err != nil {
+			return err
+		}
+		return s.Audit(tx, userID, "", AuditChatCodeIssued, "success", nil)
+	})
+	if err != nil {
+		return nil, err
+	}
+	code := chatCodePrefix + "-" + string(body[:5]) + "-" + string(body[5:])
+	return &ChatLinkCode{Code: code, Command: "/link " + code, ExpiresAt: expires}, nil
+}
+
+// openLinkCode returns the live code record behind what was typed.
+func (s *ChatService) openLinkCode(ctx context.Context, typed string) (*domain.ChatToken, error) {
+	invalid := withReason("code_invalid", domain.ErrForbidden)
+	body, ok := normalizeChatCode(typed)
+	if !ok || len(s.Base.ChatKey) == 0 {
+		return nil, invalid
+	}
+	value, err := s.Base.Stores.Chat.TokenByHash(ctx, s.sign(domain.ChatTokenLink, body))
+	if errors.Is(err, domain.ErrNotFound) {
+		return nil, invalid
+	}
+	if err != nil {
+		return nil, err
+	}
+	switch {
+	case value.Purpose != domain.ChatTokenLink:
+		return nil, invalid
+	case !value.UsedAt.IsZero():
+		return nil, withReason("token_used", domain.ErrConflict)
+	case !s.Base.Now().Before(value.ExpiresAt):
+		return nil, withReason("token_expired", domain.ErrForbidden)
+	}
+	return value, nil
+}
+
+// LinkWithCode links the identity to the account that generated the code and
+// moves the history of the identity's placeholders to it. The caller must
+// have received the code in a private chat.
+func (s *ChatService) LinkWithCode(ctx context.Context, identity domain.ChatIdentity, code string) (*domain.ChatAccount, error) {
+	details := s.identityDetails(identity)
+	details["method"] = "code"
+	source := identity.Platform + "|" + identity.ExternalID
+	if s.attempts.blocked(source, s.Base.Now()) {
+		return nil, s.fail(ctx, "", "", AuditChatLinked, details, withReason("too_many_attempts", domain.ErrForbidden))
+	}
+	value, err := s.openLinkCode(ctx, code)
+	if err != nil {
+		s.attempts.failed(source, s.Base.Now())
+		return nil, s.fail(ctx, "", "", AuditChatLinked, details, err)
+	}
+	var account *domain.ChatAccount
+	var notice *domain.Notification
+	err = s.Base.Stores.Transactions.Within(ctx, func(tx context.Context) error {
+		if err := s.consumeToken(tx, value.ID); err != nil {
+			return err
+		}
+		var err error
+		account, notice, err = s.linkIdentity(tx, value.UserID, identity, details)
+		return err
+	})
+	if err != nil {
+		return nil, s.fail(ctx, value.UserID, "", AuditChatLinked, details, err)
+	}
+	s.Base.publishNotification(ctx, notice, "created")
+	return account, nil
+}
+
+// RevokeExposedCodes cancels any live code written where others can read it,
+// and reports whether there was one.
+func (s *ChatService) RevokeExposedCodes(ctx context.Context, identity domain.ChatIdentity, text string) (bool, error) {
+	exposed := false
+	for _, typed := range chatCodePattern.FindAllString(text, 5) {
+		value, err := s.openLinkCode(ctx, typed)
+		if err != nil {
+			var refusal reasonedError
+			if errors.As(err, &refusal) {
+				continue
+			}
+			return exposed, err
+		}
+		details := s.identityDetails(identity)
+		details["method"], details["reason"] = "code", "code_exposed"
+		err = s.Base.Stores.Transactions.Within(ctx, func(tx context.Context) error {
+			if err := s.consumeToken(tx, value.ID); err != nil {
+				return err
+			}
+			return s.Audit(tx, value.UserID, "", AuditChatLinked, "failure", details)
+		})
+		if err != nil {
+			return exposed, err
+		}
+		exposed = true
+	}
+	return exposed, nil
+}
+
+// attemptLimiter counts wrong codes per chat identity. It lives in memory:
+// codes are long and short-lived, so a restart gives away little.
+type attemptLimiter struct {
+	mu      sync.Mutex
+	sources map[string]attemptWindow
+}
+
+type attemptWindow struct {
+	start    time.Time
+	failures int
+}
+
+const maxAttemptSources = 10000
+
+func (l *attemptLimiter) blocked(source string, now time.Time) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	window := l.sources[source]
+	return window.failures >= chatCodeAttempts && now.Sub(window.start) < chatCodeWindow
+}
+
+func (l *attemptLimiter) failed(source string, now time.Time) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.sources == nil || len(l.sources) >= maxAttemptSources {
+		l.sources = map[string]attemptWindow{}
+	}
+	window := l.sources[source]
+	if now.Sub(window.start) >= chatCodeWindow {
+		window = attemptWindow{start: now}
+	}
+	window.failures++
+	l.sources[source] = window
+}

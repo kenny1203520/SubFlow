@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
 	"time"
@@ -152,52 +153,121 @@ func TestPermissionsDependOnALinkedAccount(t *testing.T) {
 	f.expect("third", "alice", "/bind trip", "already bound")
 }
 
-func TestLinkTokensAreSignedShortLivedAndSingleUse(t *testing.T) {
+func TestLinkCodesAreShortLivedSingleUseAndPrivate(t *testing.T) {
 	f := newFixture(t)
 	ctx := context.Background()
-	f.expect("room", "alice", "/new trip", "trip")
-	// Links are never posted where others can read them.
-	if reply := f.say("room", "alice", "/link"); len(reply.Buttons) != 0 || !strings.Contains(reply.Text, "private") {
-		t.Fatalf("group link reply = %+v", reply)
-	}
-	f.platform.Capability.PrivateReplies = true
-	if reply := f.say("room", "alice", "/link"); len(reply.Buttons) != 1 || !reply.Private {
-		t.Fatalf("private reply = %+v", reply)
-	}
-	token := fragment(t, f.say("alice", "alice", "/link"), "token")
-	preview, err := f.chat.PreviewLink(ctx, token)
-	if err != nil || len(preview.Groups) != 1 || preview.DisplayName != "alice" {
-		t.Fatalf("preview = %+v, %v", preview, err)
-	}
-	refused := func(token string, at time.Duration, reason string) {
-		t.Helper()
-		now := f.now
-		f.now = f.now.Add(at)
-		defer func() { f.now = now }()
-		if _, err := f.chat.ConfirmLink(ctx, f.users[1], token); application.FailureReason(err) != reason {
-			t.Fatalf("got %v, want %s", err, reason)
+	f.expect("alice", "alice", "/link", "create a linking code")
+	f.expect("room", "alice", "/link", "private chat")
+
+	replaced, code := f.code(f.users[1]), f.code(f.users[1])
+	f.expect("alice", "alice", "/link "+replaced, "already used or cancelled")
+	stored := f.records("chat_tokens", "")
+	for _, record := range stored {
+		if strings.Contains(record.GetString("token_hash"), strings.ReplaceAll(code, "-", "")[2:]) {
+			t.Fatal("a code was stored in the clear")
 		}
 	}
-	refused("x"+token[1:], 0, "token_invalid")
-	refused(token+"x", 0, "token_invalid")
-	refused(token, application.ChatLinkTTL, "token_expired")
-	// A web code is not a link token.
-	web := fragment(t, f.say("alice", "alice", "/web"), "code")
-	refused(web, 0, "token_invalid")
-	if _, err := f.chat.ConfirmLink(ctx, f.users[1], token); err != nil {
-		t.Fatal(err)
+	// A code others can read stops working, whatever carries it.
+	for _, exposed := range []string{"/link %s", "link %s", "my code is %s thanks", "/add 100 %s"} {
+		seen := f.code(f.users[1])
+		f.platform.Capability.PrivateReplies = true
+		event := f.event("room", "alice", fmt.Sprintf(exposed, seen))
+		event.Locale = "en"
+		if reply := f.send(event)[0]; !strings.Contains(reply.Text, "cancelled") {
+			t.Fatalf("%q was answered %q", event.Text, reply.Text)
+		}
+		f.expect("alice", "alice", "/link "+seen, "already used or cancelled")
+		f.now = f.now.Add(11 * time.Minute)
 	}
-	refused(token, 0, "token_used")
-	if f.count("chat_tokens", "token_hash='"+token+"'") != 0 {
-		t.Fatal("a token was stored in the clear")
+	if f.count("chat_accounts", "") != 0 || f.count("expenses", "") != 0 {
+		t.Fatal("an exposed code did something")
 	}
-	f.expect("alice", "alice", "/link", "already linked")
-	if f.audits("chatbot.identity_linked", "failure") != 5 || f.audits("chatbot.identity_linked", "success") != 1 {
-		t.Fatalf("link audits = %d failures", f.audits("chatbot.identity_linked", "failure"))
+
+	expired := f.code(f.users[1])
+	f.now = f.now.Add(application.ChatLinkTTL)
+	f.expect("alice", "alice", "/link "+expired, "expired")
+
+	// Retyped codes are accepted in any case and without dashes.
+	good := f.code(f.users[1])
+	f.expect("alice", "alice", "/link "+strings.ToLower(strings.ReplaceAll(good, "-", "")), "is linked")
+	f.expect("alice", "alice", "/link "+good, "already used or cancelled")
+	f.expect("alice", "alice", "/link "+f.code(f.users[2]), "already linked")
+	accounts, err := f.chat.Identities(ctx, f.users[1])
+	if err != nil || len(accounts) != 1 {
+		t.Fatalf("identities = %v, %v", accounts, err)
+	}
+	if f.count("notifications", "user='"+f.users[1]+"' && type='chat_identity_linked'") != 1 {
+		t.Fatal("the account was not told about the link")
+	}
+	if f.audits("chatbot.identity_linked", "success") != 1 || f.audits("chatbot.identity_linked", "failure") == 0 || f.audits("chatbot.link_code_issued", "success") == 0 {
+		t.Fatal("link audit rows are missing")
 	}
 	f.expect("alice", "alice", "/unlink", "unlinked")
 	if f.count("chat_accounts", "") != 0 || f.audits("chatbot.identity_unlinked", "success") != 1 {
 		t.Fatal("unlink failed")
+	}
+}
+
+func TestWrongLinkCodesAreLimitedPerIdentity(t *testing.T) {
+	f := newFixture(t)
+	code := f.code(f.users[1])
+	for range 5 {
+		f.expect("guesser", "guesser", "/link SF-00000-00000", "not valid")
+	}
+	f.expect("guesser", "guesser", "/link "+code, "Too many wrong codes")
+	f.expect("alice", "alice", "/link "+code, "is linked")
+	f.now = f.now.Add(11 * time.Minute)
+	f.expect("guesser", "guesser", "/link "+f.code(f.users[2]), "is linked")
+}
+
+// Whoever holds a code, the identity that sends it is the one linked: an
+// attacker cannot make a victim's account accept theirs.
+func TestOnlyTheAccountOwnerCanStartALink(t *testing.T) {
+	f := newFixture(t)
+	f.expect("mallory", "mallory", "/link", "create a linking code")
+	if f.count("chat_tokens", "") != 0 || f.count("chat_accounts", "") != 0 {
+		t.Fatal("the bot issued something a victim could confirm")
+	}
+}
+
+func TestUnlinkingSurvivesAutomaticLinking(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	f.platform.Capability.OAuthProvider = "discord"
+	users, err := f.app.FindCollectionByNameOrId("users")
+	if err != nil {
+		t.Fatal(err)
+	}
+	auth := core.NewExternalAuth(f.app)
+	auth.SetCollectionRef(users.Id)
+	auth.SetRecordRef(f.users[2])
+	auth.SetProvider("discord")
+	auth.SetProviderId("ben")
+	if err := f.app.Save(auth); err != nil {
+		t.Fatal(err)
+	}
+	linked := func() []domain.ChatAccount {
+		f.say("ben", "ben", "/help")
+		accounts, err := f.chat.Identities(ctx, f.users[2])
+		if err != nil {
+			t.Fatal(err)
+		}
+		return accounts
+	}
+	accounts := linked()
+	if len(accounts) != 1 {
+		t.Fatal("the OAuth identity was not linked")
+	}
+	if err := f.chat.RemoveIdentity(ctx, f.users[2], accounts[0].ID); err != nil {
+		t.Fatal(err)
+	}
+	if len(linked()) != 0 {
+		t.Fatal("removing the identity in settings was undone")
+	}
+	f.link("ben", f.users[2])
+	f.expect("ben", "ben", "/unlink", "unlinked")
+	if len(linked()) != 0 {
+		t.Fatal("unlinking in the chat was undone")
 	}
 }
 
@@ -376,18 +446,16 @@ func TestAuditRowsHoldNoSecretsOrMessageText(t *testing.T) {
 	f.expect("room-secret-chat", "alice-secret-user", "/new trip", "trip")
 	f.expect("room-secret-chat", "alice-secret-user", "/add 1,5 confidential-words", "Invalid amount")
 	f.expect("room-secret-chat", "alice-secret-user", "/zz-not-a-command confidential-words", "")
-	link := fragment(t, f.say("alice-secret-user", "alice-secret-user", "/link"), "token")
+	link := f.code(f.users[1])
 	code := fragment(t, f.say("alice-secret-user", "alice-secret-user", "/web"), "code")
 	session, err := f.chat.ExchangeWebCode(context.Background(), code)
 	if err != nil {
 		t.Fatal(err)
 	}
-	if _, err := f.chat.ConfirmLink(context.Background(), f.users[1], link); err != nil {
-		t.Fatal(err)
-	}
+	f.expect("alice-secret-user", "alice-secret-user", "/link "+link, "is linked")
 	for _, record := range f.records("audit_logs", "") {
 		summary := record.GetString("summary")
-		for _, secret := range []string{fakeSecret, link, code, session.Token, "confidential-words", "secret-chat", "secret-user"} {
+		for _, secret := range []string{fakeSecret, link, strings.ReplaceAll(link, "-", "")[2:], code, session.Token, "confidential-words", "secret-chat", "secret-user"} {
 			// Member names come from the chat display name and are kept.
 			if strings.HasPrefix(record.GetString("action"), "chatbot.") && strings.Contains(summary, secret) {
 				t.Fatalf("%s audit holds %q: %s", record.GetString("action"), secret, summary)

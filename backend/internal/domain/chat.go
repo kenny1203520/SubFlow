@@ -74,11 +74,13 @@ const (
 	ChatTokenWeb  = "web"
 )
 
-// ChatToken is a single-use signed link. Only the token's hash is stored.
+// ChatToken is a single-use linking code or web link. Only its hash is stored.
 type ChatToken struct {
-	ID          string
-	Hash        string
-	Purpose     string
+	ID      string
+	Hash    string
+	Purpose string
+	// UserID is the account that generated a linking code.
+	UserID      string
 	Platform    string
 	ExternalID  string
 	ChatID      string

@@ -11,7 +11,7 @@ import (
 
 const (
 	ChatbotID       = "0010_chatbot"
-	ChatbotChecksum = "sha256:0abb3b8b54bcc6066621df435c714da365f2a2e356b6fac6912f0a05f3465d9a"
+	ChatbotChecksum = "sha256:6918afa20a0f8d5d880e3d9fa9e55031ff1084110f789a8a188149ec2fe05b8f"
 )
 
 type chatCollection struct {
@@ -44,11 +44,14 @@ func chatbotCollections(users, groups string) []chatCollection {
 			text("record_id", 64, true), text("kind", 20, true), group(), text("user_id", 64, true), text("platform", 40, false), text("chat_id", 200, false),
 		}, map[string]string{"idx_chat_records_record": "record_id"}},
 		{pbadapter.CollectionChatTokens, []core.Field{
-			text("token_hash", 128, true), text("purpose", 20, true), text("platform", 40, true), text("external_id", 200, true), text("chat_id", 200, false), text("group_id", 64, false), text("display_name", 120, false), &core.DateField{Name: "expires_at", Required: true}, &core.DateField{Name: "used_at"},
+			text("token_hash", 128, true), text("purpose", 20, true), text("user_id", 64, false), text("platform", 40, false), text("external_id", 200, false), text("chat_id", 200, false), text("group_id", 64, false), text("display_name", 120, false), &core.DateField{Name: "expires_at", Required: true}, &core.DateField{Name: "used_at"},
 		}, map[string]string{"idx_chat_tokens_hash": "token_hash"}},
 		{pbadapter.CollectionChatRemovals, []core.Field{
 			group(), text("user_id", 64, true),
 		}, map[string]string{"idx_chat_removals_member": "user_id, `group`"}},
+		{pbadapter.CollectionChatOptOuts, []core.Field{
+			text("platform", 40, true), text("external_id", 200, true),
+		}, map[string]string{"idx_chat_optouts_identity": "platform, external_id"}},
 		{pbadapter.CollectionChatEvents, []core.Field{
 			text("platform", 40, true), text("event_id", 200, true),
 		}, map[string]string{"idx_chat_events_event": "platform, event_id"}},

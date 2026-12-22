@@ -167,19 +167,17 @@ func TestChatEndpoints(t *testing.T) {
 	}
 
 	// Linking, then managing the binding from the application.
-	linked := []chatbot.Reply{}
-	if err := json.Unmarshal([]byte(c.webhook(chatSecret, "6", "ann", "/link", http.StatusOK)), &linked); err != nil {
-		t.Fatal(err)
+	codes := "/api/subflow/v1/chat/link/codes"
+	c.call(http.MethodPost, codes, "", nil, http.StatusUnauthorized)
+	issued := data[application.ChatLinkCode](t, c.call(http.MethodPost, codes, "", auth, http.StatusCreated))
+	if !strings.HasPrefix(issued.Code, "SF-") || issued.Command != "/link "+issued.Code {
+		t.Fatalf("code = %+v", issued)
 	}
-	_, token, _ := strings.Cut(linked[0].Buttons[0].URL, "#token=")
-	body := `{"token":"` + token + `"}`
-	c.call(http.MethodPost, "/api/subflow/v1/chat/link/confirm", body, nil, http.StatusUnauthorized)
-	preview := c.call(http.MethodPost, "/api/subflow/v1/chat/link/preview", body, auth, http.StatusOK)
-	if !strings.Contains(preview, `"name":"trip"`) {
-		t.Fatalf("preview = %s", preview)
+	c.webhook(chatSecret, "6", "ann", issued.Command, http.StatusOK)
+	for range 4 {
+		c.call(http.MethodPost, codes, "", auth, http.StatusCreated)
 	}
-	c.call(http.MethodPost, "/api/subflow/v1/chat/link/confirm", body, auth, http.StatusOK)
-	c.call(http.MethodPost, "/api/subflow/v1/chat/link/confirm", body, outsiderAuth, http.StatusConflict)
+	c.call(http.MethodPost, codes, "", auth, http.StatusTooManyRequests)
 
 	groupBindings := "/api/subflow/v1/groups/" + session.GroupID + "/chat-bindings"
 	c.call(http.MethodGet, groupBindings, "", outsiderAuth, http.StatusForbidden)

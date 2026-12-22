@@ -188,15 +188,19 @@ func fragment(t *testing.T, reply chatbot.Reply, key string) string {
 	return ""
 }
 
-func (f *fixture) link(user, account string) {
+// code makes a linking code for the account, as the web page does.
+func (f *fixture) code(account string) string {
 	f.t.Helper()
-	reply := f.say(user, user, "/link")
-	if !reply.Private {
-		f.t.Fatalf("link reply is not private: %+v", reply)
-	}
-	if _, err := f.chat.ConfirmLink(context.Background(), account, fragment(f.t, reply, "token")); err != nil {
+	code, err := f.chat.IssueLinkCode(context.Background(), account)
+	if err != nil {
 		f.t.Fatal(err)
 	}
+	return code.Code
+}
+
+func (f *fixture) link(user, account string) {
+	f.t.Helper()
+	f.expect(user, user, "/link "+f.code(account), "is linked")
 }
 
 // ref returns the short reference of the expense with the title.

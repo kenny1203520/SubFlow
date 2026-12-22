@@ -13,7 +13,8 @@ import (
 type Facade interface {
 	Account(ctx context.Context, identity domain.ChatIdentity) (string, error)
 	AutoLink(ctx context.Context, identity domain.ChatIdentity, provider string) error
-	IssueLink(ctx context.Context, identity domain.ChatIdentity) (string, error)
+	LinkWithCode(ctx context.Context, identity domain.ChatIdentity, code string) (*domain.ChatAccount, error)
+	RevokeExposedCodes(ctx context.Context, identity domain.ChatIdentity, text string) (bool, error)
 	Unlink(ctx context.Context, identity domain.ChatIdentity) error
 
 	Binding(ctx context.Context, platform, chatID string) (*domain.ChatBinding, error)

@@ -18,6 +18,8 @@ type ChatService struct {
 	Platforms ChatPlatformCatalog
 	// ApplicationURL is the public HTTPS origin links point at.
 	ApplicationURL func() string
+
+	attempts attemptLimiter
 }
 
 // ChatPlatformCatalog is implemented by the adapter registry.
@@ -30,6 +32,7 @@ const (
 	AuditChatBound          = "chatbot.bound"
 	AuditChatUnbound        = "chatbot.unbound"
 	AuditChatLinked         = "chatbot.identity_linked"
+	AuditChatCodeIssued     = "chatbot.link_code_issued"
 	AuditChatUnlinked       = "chatbot.identity_unlinked"
 	AuditChatOwnership      = "chatbot.ownership_claimed"
 	AuditChatExecuted       = "chatbot.command_executed"
@@ -38,6 +41,8 @@ const (
 	AuditChatWebSession     = "chatbot.web_session_issued"
 
 	chatResource = "chatbot"
+	// chatLinkedNotice is the security notification type for a new link.
+	chatLinkedNotice = "chat_identity_linked"
 )
 
 var errChatStore = errors.New("chat storage is not configured")

@@ -16,7 +16,7 @@ import (
 )
 
 const (
-	// ChatLinkTTL is how long an account-linking or web link stays usable.
+	// ChatLinkTTL is how long a linking code or web link stays usable.
 	ChatLinkTTL = 10 * time.Minute
 	// ChatSessionTTL is how long a chat web session lasts.
 	ChatSessionTTL = time.Hour

@@ -109,6 +109,18 @@ func (d *Dispatcher) event(ctx context.Context, platform Platform, settings map[
 		return Reply{}, nil
 	}
 	command, args, lang, ok := d.router.Match(event.Text, event.Locale, event.Private)
+	identity := domain.ChatIdentity{Platform: platform.Name(), ExternalID: event.UserID, DisplayName: event.UserName}
+	if !event.Private {
+		// Before anything can drop the event: a code others have seen must
+		// stop working, whatever else the message says.
+		exposed, err := d.facade.RevokeExposedCodes(ctx, identity, event.Text)
+		if err != nil {
+			return Reply{}, err
+		}
+		if exposed {
+			return Reply{Text: translate(lang, "code_exposed")}, nil
+		}
+	}
 	if !ok {
 		if event.Private {
 			return Reply{Text: translate(lang, "help")}, nil
@@ -116,7 +128,7 @@ func (d *Dispatcher) event(ctx context.Context, platform Platform, settings map[
 		return Reply{}, nil
 	}
 	invocation := &Invocation{Event: event, Platform: platform, Settings: settings, Command: command, Args: args, Lang: lang,
-		Identity: domain.ChatIdentity{Platform: platform.Name(), ExternalID: event.UserID, DisplayName: event.UserName}}
+		Identity: identity}
 	reply, err := d.handle(ctx, invocation)
 	if errors.Is(err, errUnclaimed) {
 		return Reply{}, err

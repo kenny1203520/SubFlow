@@ -23,6 +23,7 @@ const (
 	CollectionChatTokens       = "chat_tokens"
 	CollectionChatEvents       = "chat_events"
 	CollectionChatRemovals     = "chat_removals"
+	CollectionChatOptOuts      = "chat_optouts"
 )
 
 type ChatRepo struct{ *Repository }
@@ -304,13 +305,47 @@ func (r *ChatRepo) Reassign(ctx context.Context, groupID, fromUserID, toUserID s
 }
 
 func tokenFrom(record *core.Record) *domain.ChatToken {
-	return &domain.ChatToken{ID: record.Id, Hash: record.GetString("token_hash"), Purpose: record.GetString("purpose"), Platform: record.GetString("platform"), ExternalID: record.GetString("external_id"), ChatID: record.GetString("chat_id"), GroupID: record.GetString("group_id"), DisplayName: record.GetString("display_name"), ExpiresAt: record.GetDateTime("expires_at").Time(), UsedAt: record.GetDateTime("used_at").Time()}
+	return &domain.ChatToken{ID: record.Id, Hash: record.GetString("token_hash"), Purpose: record.GetString("purpose"), UserID: record.GetString("user_id"), Platform: record.GetString("platform"), ExternalID: record.GetString("external_id"), ChatID: record.GetString("chat_id"), GroupID: record.GetString("group_id"), DisplayName: record.GetString("display_name"), ExpiresAt: record.GetDateTime("expires_at").Time(), UsedAt: record.GetDateTime("used_at").Time()}
 }
 
 func (r *ChatRepo) CreateToken(ctx context.Context, value *domain.ChatToken) error {
-	id, err := r.save(ctx, CollectionChatTokens, "", map[string]any{"token_hash": value.Hash, "purpose": value.Purpose, "platform": value.Platform, "external_id": value.ExternalID, "chat_id": value.ChatID, "group_id": value.GroupID, "display_name": value.DisplayName, "expires_at": value.ExpiresAt})
+	id, err := r.save(ctx, CollectionChatTokens, "", map[string]any{"token_hash": value.Hash, "purpose": value.Purpose, "user_id": value.UserID, "platform": value.Platform, "external_id": value.ExternalID, "chat_id": value.ChatID, "group_id": value.GroupID, "display_name": value.DisplayName, "expires_at": value.ExpiresAt})
 	value.ID = id
 	return err
+}
+
+func (r *ChatRepo) RevokeTokens(ctx context.Context, purpose, userID string, at time.Time) error {
+	records, err := r.all(ctx, CollectionChatTokens, "purpose={:purpose} && user_id={:user} && used_at=''", "", dbx.Params{"purpose": purpose, "user": userID})
+	if err != nil {
+		return err
+	}
+	for _, record := range records {
+		record.Set("used_at", at)
+		if err := r.app(ctx).Save(record); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (r *ChatRepo) SetAutoLinkOptOut(ctx context.Context, platform, externalID string, optedOut bool) error {
+	current, err := r.AutoLinkOptedOut(ctx, platform, externalID)
+	if err != nil || current == optedOut {
+		return err
+	}
+	if !optedOut {
+		return r.remove(ctx, CollectionChatOptOuts, "platform={:platform} && external_id={:external}", dbx.Params{"platform": platform, "external": externalID})
+	}
+	_, err = r.save(ctx, CollectionChatOptOuts, "", map[string]any{"platform": platform, "external_id": externalID})
+	return err
+}
+
+func (r *ChatRepo) AutoLinkOptedOut(ctx context.Context, platform, externalID string) (bool, error) {
+	_, err := r.find(ctx, CollectionChatOptOuts, "platform={:platform} && external_id={:external}", dbx.Params{"platform": platform, "external": externalID})
+	if errors.Is(err, domain.ErrNotFound) {
+		return false, nil
+	}
+	return err == nil, err
 }
 
 func (r *ChatRepo) TokenByHash(ctx context.Context, hash string) (*domain.ChatToken, error) {
