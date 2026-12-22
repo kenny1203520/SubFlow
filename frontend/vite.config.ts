@@ -60,7 +60,9 @@ export default defineConfig(({ command, mode }) => {
         },
         workbox: {
           navigateFallback: '/index.html',
-          navigateFallbackDenylist: [/^\/api\//, /^\/_\//],
+          // The chat page must come from the server: it alone has the headers that
+          // let chat platforms embed it, which the precached index.html lacks.
+          navigateFallbackDenylist: [/^\/api\//, /^\/_\//, /^\/chat-web(?:[/?]|$)/],
         },
       }),
     ],
