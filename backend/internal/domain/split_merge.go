@@ -25,5 +25,34 @@ func MergeSplitUser[T Split](splits []T, from, to string) ([]T, bool) {
 	target.BaseAmountMinor += source.BaseAmountMinor
 	target.PercentageBasisPoints += source.PercentageBasisPoints
 	target.Shares += source.Shares
-	return append(splits[:sourceIndex:sourceIndex], splits[sourceIndex+1:]...), true
+	merged := append(splits[:sourceIndex:sourceIndex], splits[sourceIndex+1:]...)
+	bases := make([]*BaseSplit, len(merged))
+	for i := range merged {
+		bases[i] = merged[i].GetBaseSplit()
+	}
+	FitShares(bases)
+	return merged, true
+}
+
+// FitShares brings one record's weights back under MaxSplitShares after a
+// merge, so it can still be saved. A common divisor keeps the ratio exact;
+// failing that the weights are scaled down, none below one.
+func FitShares(splits []*BaseSplit) {
+	largest, divisor := 0, 0
+	for _, split := range splits {
+		largest = max(largest, split.Shares)
+		for a := split.Shares; a != 0; {
+			divisor, a = a, divisor%a
+		}
+	}
+	if largest <= MaxSplitShares {
+		return
+	}
+	largest /= divisor
+	for _, split := range splits {
+		split.Shares /= divisor
+		if largest > MaxSplitShares && split.Shares > 0 {
+			split.Shares = max(1, int(int64(split.Shares)*MaxSplitShares/int64(largest)))
+		}
+	}
 }

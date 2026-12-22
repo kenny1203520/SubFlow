@@ -959,6 +959,27 @@ func (r *Repository) ReassignSubscriptionUser(ctx context.Context, groupID, from
 	return nil
 }
 
+// fitSplitShares rewrites the weights of one record's split rows after a merge
+// pushed one past the limit.
+func fitSplitShares(app core.App, collection, parent, parentID string) error {
+	records, err := app.FindRecordsByFilter(collection, parent+"={:id}", "", 0, 0, dbx.Params{"id": parentID})
+	if err != nil {
+		return mapError(err)
+	}
+	splits := make([]*domain.BaseSplit, len(records))
+	for i, record := range records {
+		splits[i] = &domain.BaseSplit{Shares: record.GetInt("shares")}
+	}
+	domain.FitShares(splits)
+	for i, record := range records {
+		record.Set("shares", splits[i].Shares)
+		if err = app.Save(record); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (r *Repository) CreateExpense(ctx context.Context, v *domain.Expense) error {
 	rec, err := newRecord(r.app(ctx), CollectionExpenses)
 	if err != nil {
@@ -1100,6 +1121,11 @@ func (r *Repository) ReassignExpenseUser(ctx context.Context, groupID, fromUserI
 			}
 			if err = app.Delete(rec); err != nil {
 				return err
+			}
+			if existing.GetInt("shares") > domain.MaxSplitShares {
+				if err = fitSplitShares(app, CollectionExpenseSplits, "expense", expenseID); err != nil {
+					return err
+				}
 			}
 			continue
 		}

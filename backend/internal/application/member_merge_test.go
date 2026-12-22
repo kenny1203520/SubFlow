@@ -103,3 +103,42 @@ func TestMemberTransferRepointsRecurringIncome(t *testing.T) {
 		t.Fatalf("confirm after transfer: %v", err)
 	}
 }
+
+func TestMemberTransferLeavesOversizedSharesEditable(t *testing.T) {
+	f := newSharesFixture(t)
+	ctx := context.Background()
+	expense, err := f.service.CreateExpense(ctx, f.payer, f.expense(domain.MaxSplitShares, domain.MaxSplitShares))
+	if err != nil {
+		t.Fatal(err)
+	}
+	income, err := f.service.CreateGroupIncome(ctx, f.payer, domain.Income{
+		GroupID: f.group.ID, Title: "Refund", AmountMinor: 500, Currency: domain.CurrencyTWD, EarnedBy: f.payer,
+		ReceivedOn: f.service.Now(), SplitMode: domain.SplitShares,
+		Splits: []*domain.IncomeSplit{
+			{BaseSplit: domain.BaseSplit{UserID: f.payer, Shares: domain.MaxSplitShares}},
+			{BaseSplit: domain.BaseSplit{UserID: f.other, Shares: domain.MaxSplitShares}},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	f.transferOtherToPayer(t)
+
+	storedExpense, err := f.stores.Expenses.ListSplits(ctx, expense.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertShares(t, storedExpense, map[string][2]int64{f.payer: {1, 1000}})
+	storedIncome, err := f.stores.Incomes.ListSplits(ctx, income.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	assertShares(t, storedIncome, map[string][2]int64{f.payer: {1, 500}})
+
+	update := *expense
+	update.Title, update.RateMode, update.ExchangeRate, update.Splits = "Renamed", domain.RateManual, "31.5", storedExpense
+	if _, err = f.service.UpdateExpense(ctx, f.payer, update); err != nil {
+		t.Fatalf("expense is no longer editable: %v", err)
+	}
+}

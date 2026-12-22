@@ -148,3 +148,26 @@ func TestMergeSplitUserAddsEveryFigure(t *testing.T) {
 		t.Fatal("unrelated user reported as changed")
 	}
 }
+
+func TestMergeSplitUserKeepsSharesWithinLimit(t *testing.T) {
+	merge := func(keep, gone, third int) []int {
+		got, _ := MergeSplitUser([]*ExpenseSplit{
+			{BaseSplit: BaseSplit{UserID: "keep", Shares: keep}},
+			{BaseSplit: BaseSplit{UserID: "gone", Shares: gone}},
+			{BaseSplit: BaseSplit{UserID: "third", Shares: third}},
+		}, "gone", "keep")
+		return []int{got[0].Shares, got[1].Shares}
+	}
+	// A common divisor keeps the ratio exactly.
+	if got := merge(MaxSplitShares, MaxSplitShares, MaxSplitShares/2); got[0] != 4 || got[1] != 1 {
+		t.Fatalf("divisible weights = %v", got)
+	}
+	// Otherwise the ratio is scaled, and nobody drops to zero.
+	if got := merge(MaxSplitShares, MaxSplitShares-1, 1); got[0] != MaxSplitShares || got[1] != 1 {
+		t.Fatalf("scaled weights = %v", got)
+	}
+	// Weights within the limit are left exactly as entered.
+	if got := merge(2, 4, 6); got[0] != 6 || got[1] != 6 {
+		t.Fatalf("small weights = %v", got)
+	}
+}

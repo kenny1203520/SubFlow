@@ -219,6 +219,11 @@ func (r *Repository) ReassignIncomeUser(ctx context.Context, groupID, fromUserID
 			if err = app.Delete(record); err != nil {
 				return err
 			}
+			if existing.GetInt("shares") > domain.MaxSplitShares {
+				if err = fitSplitShares(app, CollectionIncomeSplits, "income", incomeID); err != nil {
+					return err
+				}
+			}
 			continue
 		}
 		if !errors.Is(findErr, sql.ErrNoRows) {
