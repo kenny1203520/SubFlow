@@ -9,6 +9,7 @@ import { accountSecurityMessages } from './locales/account-security'
 import { auditText } from './locales/audit'
 import { importMessages } from './locales/imports'
 import { incomeAttachmentAudit } from './locales/incomeAttachments'
+import { chatAudit, chatMessages, chatReasonKeys } from './locales/chat'
 import { isTranslationKey, translate } from './i18n'
 
 type Tree = { [key: string]: string | Tree }
@@ -24,6 +25,8 @@ const pairs: [string, Tree, Tree][] = [
   ['upgrades', upgradeMessages['zh-TW'] as Tree, upgradeMessages.en as Tree],
   ['accountSecurity', accountSecurityMessages['zh-TW'] as Tree, accountSecurityMessages.en as Tree],
   ['imports', importMessages['zh-TW'] as Tree, importMessages.en as Tree],
+  ['chat', chatMessages['zh-TW'] as Tree, chatMessages.en as Tree],
+  ['chatAudit', chatAudit['zh-TW'] as unknown as Tree, chatAudit.en as unknown as Tree],
   ['audit', auditText['zh-TW'] as unknown as Tree, auditText.en as unknown as Tree],
   ['incomeAttachmentAudit', incomeAttachmentAudit['zh-TW'] as unknown as Tree, incomeAttachmentAudit.en as unknown as Tree],
 ]
@@ -60,6 +63,10 @@ describe('locale dictionaries', () => {
       for (const match of text.matchAll(/(?<![\w.$])t\.(?:value\.)?([A-Za-z_]\w*)\b/g)) if (match[1] !== 'value' && !Object.hasOwn(en, match[1]!)) missing.push(`${file}: t.${match[1]}`)
     }
     expect(missing).toEqual([])
+  })
+
+  it('translates every chat reason code', () => {
+    expect(Object.values(chatReasonKeys).filter(key => !isTranslationKey(key))).toEqual([])
   })
 
   it('substitutes placeholders and falls back to the key for unknown values', () => {

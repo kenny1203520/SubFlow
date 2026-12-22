@@ -1,11 +1,13 @@
 import { ApiError } from './client'
 import type { TranslationKey } from '../i18n'
+import { chatReasonKeys } from '../locales/chat'
 
 type Translate = (key: TranslationKey, values?: Record<string, string | number>) => string
 
 // Backend `error.message` text is a single-language developer hint, so the UI
 // only ever shows copy chosen from the stable `error.code` (or `details`).
 export const errorCodeKeys: Readonly<Record<string, TranslationKey>> = {
+  ...chatReasonKeys,
   network_error: 'networkError',
   invalid_response: 'invalidResponse',
   request_failed: 'requestFailed',

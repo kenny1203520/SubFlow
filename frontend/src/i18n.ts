@@ -5,6 +5,7 @@ import { adminExtras } from './locales/admin'
 import { upgradeMessages } from './locales/upgrades'
 import { accountSecurityMessages } from './locales/account-security'
 import { importMessages } from './locales/imports'
+import { chatMessages } from './locales/chat'
 
 export type Locale = 'zh-TW' | 'en'
 const stored = typeof localStorage !== 'undefined' ? localStorage.getItem('subflow-locale') : null
@@ -13,11 +14,11 @@ const messages = { 'zh-TW': zhTW, en } as const
 
 // Lookup order matters: the main dictionary wins over the feature dictionaries.
 const dictionaries = {
-  'zh-TW': [zhTW, accountSecurityMessages['zh-TW'], upgradeMessages['zh-TW'], adminExtras['zh-TW'], importMessages['zh-TW']],
-  en: [en, accountSecurityMessages.en, upgradeMessages.en, adminExtras.en, importMessages.en],
+  'zh-TW': [zhTW, accountSecurityMessages['zh-TW'], upgradeMessages['zh-TW'], adminExtras['zh-TW'], importMessages['zh-TW'], chatMessages['zh-TW']],
+  en: [en, accountSecurityMessages.en, upgradeMessages.en, adminExtras.en, importMessages.en, chatMessages.en],
 } as const satisfies Record<Locale, readonly Record<string, string>[]>
 
-export type TranslationKey = MessageKey | keyof typeof accountSecurityMessages['zh-TW'] | keyof typeof upgradeMessages['zh-TW'] | keyof typeof adminExtras['zh-TW'] | keyof typeof importMessages['zh-TW']
+export type TranslationKey = MessageKey | keyof typeof accountSecurityMessages['zh-TW'] | keyof typeof upgradeMessages['zh-TW'] | keyof typeof adminExtras['zh-TW'] | keyof typeof importMessages['zh-TW'] | keyof typeof chatMessages['zh-TW']
 
 export function isTranslationKey(value: string): value is TranslationKey {
   return dictionaries['zh-TW'].some(dictionary => Object.hasOwn(dictionary, value))
