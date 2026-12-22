@@ -6,6 +6,7 @@ import (
 	"encoding/csv"
 	"errors"
 	"fmt"
+	"math/big"
 	"strings"
 	"time"
 
@@ -14,6 +15,25 @@ import (
 )
 
 const exportPageSize = 100
+
+// Positions of the export's columns. The CSV import finds them by header text.
+const (
+	exportColumnType = iota
+	exportColumnDate
+	exportColumnName
+	exportColumnAmount
+	exportColumnCurrency
+	exportColumnCategory
+	exportColumnParty
+	exportColumnStatus
+	exportColumnSplit
+	exportColumnNotes
+	exportColumnRate
+	exportColumnRateBase
+)
+
+// settlementArrow joins the two parties of a settlement in the party column.
+const settlementArrow = " → "
 
 // ExportLedger builds a single CSV combining every expense, subscription and
 // settlement the caller can see, either for their personal ledger
@@ -223,13 +243,13 @@ func (s *Service) ExportLedgerSources(ctx context.Context, userID string, includ
 			_ = w.Write(rows[1])
 		}
 		for _, row := range rows[2:] {
-			row = append(row, item.source)
+			row = append(row, guardFormulaCell(item.source))
 			if err := w.Write(row); err != nil {
 				return nil, "", err
 			}
 		}
 		for _, row := range item.forecasts {
-			row = append(row, item.source)
+			row = append(row, guardFormulaCell(item.source))
 			if err := w.Write(row); err != nil {
 				return nil, "", err
 			}
@@ -320,7 +340,7 @@ func (s *Service) exportIncomeForecastRows(ctx context.Context, userID, groupID,
 }
 
 func forecastIncomeRow(v domain.Income, scheduledOn time.Time, status string, loc *time.Location, lookupName func(string) string, lookupCategory func(string) *domain.Category, msgs exportMessages) []string {
-	return []string{msgs.typeForecastIncome, formatDate(scheduledOn, loc), v.Title, formatAmount(v.AmountMinor), string(v.Currency), msgs.categoryLabel(lookupCategory(v.CategoryID), v.Category), lookupName(v.EarnedBy), status, splitDetail(v.Splits, lookupName), v.Notes}
+	return []string{msgs.typeForecastIncome, formatDate(scheduledOn, loc), guardFormulaCell(v.Title), formatAmount(v.AmountMinor, v.Currency), string(v.Currency), guardFormulaCell(msgs.categoryLabel(lookupCategory(v.CategoryID), v.Category)), guardFormulaCell(lookupName(v.EarnedBy)), status, guardFormulaCell(splitDetail(v.Splits, v.Currency, lookupName)), guardFormulaCell(v.Notes), "", ""}
 }
 
 // exportLocation resolves which timezone dates should be shown in: the
@@ -482,7 +502,15 @@ func listAllSettlements(ctx context.Context, s *Service, userID, groupID string)
 	}
 }
 
-func formatAmount(minor int64) string { return fmt.Sprintf("%.2f", float64(minor)/100) }
+// formatAmount renders minor units with the number of decimals the currency
+// actually has: yen have none, Kuwaiti dinars three.
+func formatAmount(minor int64, currency domain.Currency) string {
+	digits, err := domain.CurrencyDigits(currency)
+	if err != nil {
+		digits = 2
+	}
+	return new(big.Rat).SetFrac(big.NewInt(minor), new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(digits)), nil)).FloatString(digits)
+}
 func formatDate(t time.Time, loc *time.Location) string {
 	if t.IsZero() {
 		return ""
@@ -491,23 +519,27 @@ func formatDate(t time.Time, loc *time.Location) string {
 }
 
 func expenseRow(v domain.Expense, loc *time.Location, lookupName func(string) string, msgs exportMessages) []string {
-	return []string{msgs.typeExpense, formatDate(v.IncurredOn, loc), v.Title, formatAmount(v.AmountMinor), string(v.Currency), msgs.categoryLabel(v.CategoryInfo, v.Category), lookupName(v.PaidBy), "", splitDetail(v.Splits, lookupName), v.Notes}
+	rate, rateBase := "", ""
+	if v.BaseCurrency != "" && v.BaseCurrency != v.Currency {
+		rate, rateBase = v.ExchangeRate, string(v.BaseCurrency)
+	}
+	return []string{msgs.typeExpense, formatDate(v.IncurredOn, loc), guardFormulaCell(v.Title), formatAmount(v.AmountMinor, v.Currency), string(v.Currency), guardFormulaCell(msgs.categoryLabel(v.CategoryInfo, v.Category)), guardFormulaCell(lookupName(v.PaidBy)), "", guardFormulaCell(splitDetail(v.Splits, v.Currency, lookupName)), guardFormulaCell(v.Notes), rate, rateBase}
 }
 
 func incomeRow(v domain.Income, loc *time.Location, lookupName func(string) string, lookupCategory func(string) *domain.Category, msgs exportMessages) []string {
-	return []string{msgs.typeIncome, formatDate(v.ReceivedOn, loc), v.Title, formatAmount(v.AmountMinor), string(v.Currency), msgs.categoryLabel(lookupCategory(v.CategoryID), v.Category), lookupName(v.EarnedBy), msgs.statusReceived, splitDetail(v.Splits, lookupName), v.Notes}
+	return []string{msgs.typeIncome, formatDate(v.ReceivedOn, loc), guardFormulaCell(v.Title), formatAmount(v.AmountMinor, v.Currency), string(v.Currency), guardFormulaCell(msgs.categoryLabel(lookupCategory(v.CategoryID), v.Category)), guardFormulaCell(lookupName(v.EarnedBy)), msgs.statusReceived, guardFormulaCell(splitDetail(v.Splits, v.Currency, lookupName)), guardFormulaCell(v.Notes), "", ""}
 }
 
 // splitDetail renders every participant's share as "姓名:金額" pairs so the
 // export fully reflects how an expense was divided, not just its total.
-func splitDetail[T domain.Split](splits []T, lookupName func(string) string) string {
+func splitDetail[T domain.Split](splits []T, currency domain.Currency, lookupName func(string) string) string {
 	if len(splits) == 0 {
 		return ""
 	}
 	parts := make([]string, 0, len(splits))
 	for _, split := range splits {
 		base := split.GetBaseSplit()
-		parts = append(parts, fmt.Sprintf("%s:%s", lookupName(base.UserID), formatAmount(base.AmountMinor)))
+		parts = append(parts, fmt.Sprintf("%s:%s", lookupName(base.UserID), formatAmount(base.AmountMinor, currency)))
 	}
 	return strings.Join(parts, "; ")
 }
@@ -541,17 +573,17 @@ func subscriptionRows(v domain.Subscription, loc *time.Location, lookupName func
 			name, amount, currency, paidBy = revision.Name, revision.AmountMinor, revision.Currency, revision.PaidBy
 			categoryInfo, categoryLegacy = lookupCategory(revision.CategoryID), revision.Category
 		}
-		rows = append(rows, []string{msgs.typeSubscription, formatDate(occurrence.BillingAt, loc), name, formatAmount(amount), string(currency), msgs.categoryLabel(categoryInfo, categoryLegacy), lookupName(paidBy), msgs.occurrenceStatusLabel(occurrence.Status), "", v.Notes})
+		rows = append(rows, []string{msgs.typeSubscription, formatDate(occurrence.BillingAt, loc), guardFormulaCell(name), formatAmount(amount, currency), string(currency), guardFormulaCell(msgs.categoryLabel(categoryInfo, categoryLegacy)), guardFormulaCell(lookupName(paidBy)), msgs.occurrenceStatusLabel(occurrence.Status), "", guardFormulaCell(v.Notes), "", ""})
 	}
 	if len(v.Occurrences) == 0 {
-		rows = append(rows, []string{msgs.typeSubscription, formatDate(v.StartsOn, loc), v.Name, formatAmount(v.AmountMinor), string(v.Currency), msgs.categoryLabel(v.CategoryInfo, v.Category), lookupName(v.PaidBy), msgs.subscriptionStatusLabel(v.Status), "", v.Notes})
+		rows = append(rows, []string{msgs.typeSubscription, formatDate(v.StartsOn, loc), guardFormulaCell(v.Name), formatAmount(v.AmountMinor, v.Currency), string(v.Currency), guardFormulaCell(msgs.categoryLabel(v.CategoryInfo, v.Category)), guardFormulaCell(lookupName(v.PaidBy)), msgs.subscriptionStatusLabel(v.Status), "", guardFormulaCell(v.Notes), "", ""})
 	}
 	return rows
 }
 
 func settlementRow(v domain.Settlement, loc *time.Location, lookupName func(string) string, msgs exportMessages) []string {
-	party := fmt.Sprintf("%s → %s", lookupName(v.FromUserID), lookupName(v.ToUserID))
-	return []string{msgs.typeSettlement, formatDate(v.SettledOn, loc), "", formatAmount(v.AmountMinor), string(v.Currency), "", party, "", "", v.Notes}
+	party := lookupName(v.FromUserID) + settlementArrow + lookupName(v.ToUserID)
+	return []string{msgs.typeSettlement, formatDate(v.SettledOn, loc), "", formatAmount(v.AmountMinor, v.Currency), string(v.Currency), "", guardFormulaCell(party), "", "", guardFormulaCell(v.Notes), "", ""}
 }
 
 // exportMessages holds every piece of written text the export CSV needs,
@@ -617,7 +649,7 @@ func (m exportMessages) occurrenceStatusLabel(status string) string {
 func exportMessagesFor(locale string) exportMessages {
 	if domain.ResolveLocale(locale) == domain.LocaleEN {
 		return exportMessages{
-			headers:            []string{"Type", "Date", "Name", "Amount", "Currency", "Category", "Payer / Receiver", "Status", "Split detail", "Notes"},
+			headers:            []string{"Type", "Date", "Name", "Amount", "Currency", "Category", "Payer / Receiver", "Status", "Split detail", "Notes", "Exchange rate", "Rate base currency"},
 			typeExpense:        "Expense",
 			typeIncome:         "Income",
 			typeForecastIncome: "Forecast income",
@@ -644,7 +676,7 @@ func exportMessagesFor(locale string) exportMessages {
 		}
 	}
 	return exportMessages{
-		headers:            []string{"類型", "日期", "名稱", "金額", "幣別", "分類", "付款人/收款人", "狀態", "分帳明細", "備註"},
+		headers:            []string{"類型", "日期", "名稱", "金額", "幣別", "分類", "付款人/收款人", "狀態", "分帳明細", "備註", "匯率", "匯率基準幣別"},
 		typeExpense:        "支出",
 		typeIncome:         "收入",
 		typeForecastIncome: "預計收入",
