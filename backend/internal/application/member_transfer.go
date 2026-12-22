@@ -7,7 +7,8 @@ import (
 )
 
 // repointUserReferences moves every group-scoped reference -- expenses,
-// expense_splits, subscriptions and every one of their revisions,
+// expense_splits, subscriptions and every one of their revisions, recurring
+// income templates, revisions and occurrences,
 // settlements, notifications, group-scope categories -- from fromUserID to
 // toUserID within groupID, then, if removeFromMembership, removes
 // fromUserID's membership in that group. Used by both the temp-member bind
@@ -29,6 +30,9 @@ func (s *Service) repointUserReferences(ctx context.Context, groupID, fromUserID
 		return err
 	}
 	if err := s.Stores.Subscriptions.ReassignUser(ctx, groupID, fromUserID, toUserID); err != nil {
+		return err
+	}
+	if err := s.Stores.RecurringIncomes.ReassignUser(ctx, groupID, fromUserID, toUserID); err != nil {
 		return err
 	}
 	if err := s.Stores.Settlements.ReassignUser(ctx, groupID, fromUserID, toUserID); err != nil {

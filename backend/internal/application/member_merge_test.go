@@ -52,3 +52,54 @@ func TestMemberTransferMergesSubscriptionSplits(t *testing.T) {
 		assertShares(t, revision.Splits, want)
 	}
 }
+
+func TestMemberTransferRepointsRecurringIncome(t *testing.T) {
+	f := newSharesFixture(t)
+	ctx := context.Background()
+	start := f.service.Now()
+	series, err := f.service.CreateRecurringIncome(ctx, f.payer, domain.RecurringIncome{
+		GroupID: f.group.ID, Cycle: domain.BillingMonthly, Interval: 1, StartsOn: start, NextOn: start, PostingMode: "manual", Timezone: "UTC",
+		Template: domain.Income{
+			Title: "Rent", AmountMinor: 900, Currency: domain.CurrencyTWD, EarnedBy: f.other, SplitMode: domain.SplitShares,
+			Splits: []*domain.IncomeSplit{
+				{BaseSplit: domain.BaseSplit{UserID: f.payer, Shares: 1}},
+				{BaseSplit: domain.BaseSplit{UserID: f.other, Shares: 2}},
+			},
+		},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err = f.service.PostDueRecurringIncomes(ctx); err != nil {
+		t.Fatal(err)
+	}
+
+	f.transferOtherToPayer(t)
+
+	want := map[string][2]int64{f.payer: {3, 900}}
+	check := func(label string, template domain.Income) {
+		t.Helper()
+		if template.EarnedBy != f.payer {
+			t.Fatalf("%s earner = %s", label, template.EarnedBy)
+		}
+		assertShares(t, template.Splits, want)
+	}
+	stored, err := f.stores.RecurringIncomes.Get(ctx, series.ID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	check("template", stored.Template)
+	revisions, err := f.stores.RecurringIncomes.ListRevisions(ctx, series.ID)
+	if err != nil || len(revisions) != 1 {
+		t.Fatalf("revisions = %v err=%v", revisions, err)
+	}
+	check("revision", revisions[0].Template)
+	occurrence, err := f.stores.RecurringIncomes.GetOccurrence(ctx, series.ID, start)
+	if err != nil || occurrence.Status != "pending" {
+		t.Fatalf("occurrence = %+v err=%v", occurrence, err)
+	}
+	check("occurrence", occurrence.Template)
+	if _, err = f.service.ConfirmIncomeOccurrence(ctx, f.payer, series.ID, start, domain.Income{}); err != nil {
+		t.Fatalf("confirm after transfer: %v", err)
+	}
+}
