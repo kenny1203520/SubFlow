@@ -6,7 +6,9 @@
 
 1. **公開 HTTPS 網址**：平台只會呼叫公開且憑證受信任的 HTTPS 端點。SubFlow 自動產生的自簽憑證不能直接對外使用，請由反向代理提供公開憑證（見 [deployment.md](deployment.md)）。
 2. **Application URL**：在 PocketBase Admin（`/_/`）→ Settings → Application 填入同一個公開 HTTPS 網址。Bot 產生的網頁連結以此為準。
-3. **Webhook 網址**：`https://你的網域/api/subflow/v1/chat/webhooks/<平台>`，`<平台>` 為 `telegram`、`discord` 或 `line`。
+3. **Webhook 網址**：`https://你的網域/api/subflow/v1/chat/webhooks/<平台>`，`<平台>` 為 `telegram`、`discord` 或 `line`。Application URL 設定後，聊天 Bot 設定頁會直接顯示完整網址。
+
+反向代理請保留 SubFlow 回應的 `Content-Security-Policy` 與框架標頭，不要另外加上 `X-Frame-Options`：`/chat-web` 需要載入 LINE LIFF SDK，也需允許 Telegram Web 以框架嵌入，其他頁面則維持嚴格政策。
 4. **儲存設定**：由具備系統設定權限的管理員，在系統管理的聊天 Bot 設定填寫下列欄位並啟用。金鑰加密儲存，之後不會再顯示；欄位留白代表沿用原值。
 5. **timezone**（各平台皆可選填）：在聊天室以指令開新群組時使用的時區，填 IANA 名稱，例如 `Asia/Taipei`。
 
@@ -75,6 +77,8 @@ help - 說明
 
 1. 在 BotFather 送出 `/newapp`，選擇 Bot，Web App URL 填 `https://你的網域/chat-web`，並取一個短名稱。
 2. 把短名稱填入 `mini_app_name`。Bot 產生的連結為 `https://t.me/<bot_username>/<mini_app_name>?startapp=<綁定 ID>`。
+
+群組升級為超級群組（supergroup）時，聊天室 ID 會改變；Bot 收到 Telegram 的通知後會自動把綁定移到新 ID。
 
 ## Discord
 
@@ -151,7 +155,7 @@ curl -X PUT "https://discord.com/api/v10/applications/$DISCORD_APPLICATION_ID/co
 ### LIFF（選用）
 
 1. 在 LINE Login 頻道新增 LIFF app：Endpoint URL 填 `https://你的網域/chat-web`，Scope 勾選 `openid` 與 `profile`。
-2. 將 LIFF ID 與該頻道的 Channel ID 填入 SubFlow。
+2. 將 LIFF ID 與該頻道的 Channel ID 填入 SubFlow。Bot 產生的連結為 `https://liff.line.me/<LIFF ID>?binding=<綁定 ID>&liffId=<LIFF ID>&platform=line`，其中不含任何秘密。
 3. 頻道狀態若為 Developing，只有具權限的帳號能使用；要開放給其他成員需改為 Published。
 
 ## 連結個人帳號
