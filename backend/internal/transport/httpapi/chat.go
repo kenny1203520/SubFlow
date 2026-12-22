@@ -124,17 +124,9 @@ func decodeChatBody(e *core.RequestEvent, value any) error {
 	return nil
 }
 
-func (a *ChatAPI) limited(e *core.RequestEvent, limiter *auditflood.Limiter, key string) bool {
-	return limiter.Admit(key, time.Now()) != auditflood.Write
-}
-
-func tooMany(e *core.RequestEvent) error {
-	return e.JSON(http.StatusTooManyRequests, errorEnvelope{Error: apiError{Code: "rate_limited", Message: "rate_limited"}})
-}
-
 func (a *ChatAPI) codeSession(e *core.RequestEvent) error {
-	if a.limited(e, a.exchanges, e.RealIP()) {
-		return tooMany(e)
+	if refused, err := a.limited(e, a.exchanges, e.RealIP(), "", application.AuditChatWebSession); refused {
+		return err
 	}
 	var body struct {
 		Code string `json:"code"`
@@ -150,8 +142,8 @@ func (a *ChatAPI) codeSession(e *core.RequestEvent) error {
 }
 
 func (a *ChatAPI) platformSession(e *core.RequestEvent) error {
-	if a.limited(e, a.exchanges, e.RealIP()) {
-		return tooMany(e)
+	if refused, err := a.limited(e, a.exchanges, e.RealIP(), "", application.AuditChatWebSession); refused {
+		return err
 	}
 	var body struct {
 		Platform   string `json:"platform"`
@@ -192,6 +184,20 @@ func (a *ChatAPI) verifyCredential(e *core.RequestEvent, name, credential string
 	return identity, nil
 }
 
+// limited applies a rate limit. The first refusal of a window is audited; the
+// rest are answered without growing the log.
+func (a *ChatAPI) limited(e *core.RequestEvent, limiter *auditflood.Limiter, key, actorID, action string) (bool, error) {
+	switch limiter.Admit(key, time.Now()) {
+	case auditflood.Write:
+		return false, nil
+	case auditflood.Mark:
+		if err := a.Chat.Audit(e.Request.Context(), actorID, "", action, "failure", map[string]any{"reason": "rate_limited"}); err != nil {
+			return true, chatError(e, errors.Join(domain.ErrAuditUnavailable, err))
+		}
+	}
+	return true, e.JSON(http.StatusTooManyRequests, errorEnvelope{Error: apiError{Code: "rate_limited", Message: "rate_limited"}})
+}
+
 // session authenticates a chat web request and applies its rate limit. It
 // writes the error response itself when it fails.
 func (a *ChatAPI) session(e *core.RequestEvent) (application.ChatActor, bool, error) {
@@ -202,8 +208,8 @@ func (a *ChatAPI) session(e *core.RequestEvent) (application.ChatActor, bool, er
 		}
 		return actor, false, chatError(e, err)
 	}
-	if a.limited(e, a.requests, actor.Identity.Platform+"|"+actor.Identity.ExternalID) {
-		return actor, false, tooMany(e)
+	if refused, err := a.limited(e, a.requests, actor.Identity.Platform+"|"+actor.Identity.ExternalID, actor.AuditID(), application.AuditChatWebSession); refused {
+		return actor, false, err
 	}
 	e.Request = e.Request.WithContext(application.VerifiedChatContext(e.Request.Context(), actor.Identity.Platform))
 	return actor, true, nil
@@ -395,8 +401,8 @@ func (a *ChatAPI) removeIdentity(e *core.RequestEvent) error {
 }
 
 func (a *ChatAPI) issueLinkCode(e *core.RequestEvent) error {
-	if a.limited(e, a.codes, authID(e)) {
-		return tooMany(e)
+	if refused, err := a.limited(e, a.codes, authID(e), authID(e), application.AuditChatCodeIssued); refused {
+		return err
 	}
 	code, err := a.Chat.IssueLinkCode(e.Request.Context(), authID(e))
 	if err != nil {

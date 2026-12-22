@@ -217,8 +217,21 @@ func (s *ChatService) boundTo(ctx context.Context, platform, chatID, groupID str
 }
 
 // SessionActor authenticates a chat web request. The actor is limited to what
-// an unlinked participant may do.
+// an unlinked participant may do. Every refusal is audited.
 func (s *ChatService) SessionActor(ctx context.Context, token string) (ChatActor, error) {
+	actor, err := s.sessionActor(ctx, token)
+	if err != nil {
+		details := map[string]any{"method": "request"}
+		if actor.Identity.ExternalID != "" {
+			details = s.identityDetails(actor.Identity)
+			details["method"] = "request"
+		}
+		return actor, s.fail(ctx, actor.AuditID(), actor.GroupID, AuditChatWebSession, details, err)
+	}
+	return actor, nil
+}
+
+func (s *ChatService) sessionActor(ctx context.Context, token string) (ChatActor, error) {
 	invalid := withReason("session_invalid", domain.ErrForbidden)
 	if len(token) > 2048 {
 		return ChatActor{}, invalid
@@ -232,10 +245,11 @@ func (s *ChatService) SessionActor(ctx context.Context, token string) (ChatActor
 	if err != nil || json.Unmarshal(raw, &session) != nil || s.Base.Now().Unix() >= session.Expires {
 		return ChatActor{}, invalid
 	}
+	identity := domain.ChatIdentity{Platform: session.Platform, ExternalID: session.External, DisplayName: session.Name}
 	if err := s.boundTo(ctx, session.Platform, session.Chat, session.Group); err != nil {
-		return ChatActor{}, err
+		return ChatActor{Identity: identity, GroupID: session.Group}, err
 	}
-	actor, err := s.Actor(ctx, domain.ChatIdentity{Platform: session.Platform, ExternalID: session.External, DisplayName: session.Name}, session.Chat, session.Group)
+	actor, err := s.Actor(ctx, identity, session.Chat, session.Group)
 	actor.Limited = true
 	return actor, err
 }

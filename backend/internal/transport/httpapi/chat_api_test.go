@@ -121,8 +121,16 @@ func TestChatEndpoints(t *testing.T) {
 	c.call(http.MethodPost, "/api/subflow/v1/chat-web/sessions", `{"code":"`+first+`"}`, nil, http.StatusConflict)
 	web := map[string]string{httpapi.ChatTokenHeader: session.Token}
 	base := "/api/subflow/v1/chat-web/"
+	refusals := c.auditCount(t, "chatbot.web_session_issued", "failure")
 	c.call(http.MethodGet, base+"group", "", nil, http.StatusUnauthorized)
 	c.call(http.MethodGet, base+"group", "", map[string]string{httpapi.ChatTokenHeader: session.Token + "x"}, http.StatusUnauthorized)
+	c.call(http.MethodPost, "/api/subflow/v1/chat-web/sessions", `{"code":"bogus.code"}`, nil, http.StatusForbidden)
+	c.call(http.MethodPost, "/api/subflow/v1/chat-web/sessions", `{`, nil, http.StatusBadRequest)
+	c.call(http.MethodPost, "/api/subflow/v1/chat-web/sessions/platform", `{`, nil, http.StatusBadRequest)
+	c.call(http.MethodPost, "/api/subflow/v1/chat-web/sessions/platform", `{"platform":"nothing","binding":"x","credential":"y"}`, nil, http.StatusNotFound)
+	if added := c.auditCount(t, "chatbot.web_session_issued", "failure") - refusals; added != 6 {
+		t.Fatalf("%d of 6 refusals audited", added)
+	}
 	// A chat session is not an application login.
 	c.call(http.MethodGet, "/api/subflow/v1/groups/"+session.GroupID, "", web, http.StatusUnauthorized)
 
@@ -162,7 +170,7 @@ func TestChatEndpoints(t *testing.T) {
 	c.call(http.MethodPost, platformURL, exchange("wrong:ann:ann"), nil, http.StatusUnauthorized)
 	c.call(http.MethodPost, platformURL, exchange(chatSecret+":bob:bob"), nil, http.StatusForbidden)
 	c.call(http.MethodPost, platformURL, exchange(chatSecret+":ann:ann"), nil, http.StatusOK)
-	if c.auditCount(t, "chatbot.web_session_issued", "success") != 2 || c.auditCount(t, "chatbot.web_session_issued", "failure") != 3 {
+	if c.auditCount(t, "chatbot.web_session_issued", "success") != 2 || c.auditCount(t, "chatbot.web_session_issued", "failure")-refusals != 6+2 {
 		t.Fatalf("session audits = %d / %d", c.auditCount(t, "chatbot.web_session_issued", "success"), c.auditCount(t, "chatbot.web_session_issued", "failure"))
 	}
 
@@ -177,7 +185,12 @@ func TestChatEndpoints(t *testing.T) {
 	for range 4 {
 		c.call(http.MethodPost, codes, "", auth, http.StatusCreated)
 	}
-	c.call(http.MethodPost, codes, "", auth, http.StatusTooManyRequests)
+	for range 3 {
+		c.call(http.MethodPost, codes, "", auth, http.StatusTooManyRequests)
+	}
+	if c.auditCount(t, "chatbot.link_code_issued", "failure") != 1 {
+		t.Fatal("a rate limit window is audited once")
+	}
 
 	groupBindings := "/api/subflow/v1/groups/" + session.GroupID + "/chat-bindings"
 	c.call(http.MethodGet, groupBindings, "", outsiderAuth, http.StatusForbidden)
@@ -192,7 +205,23 @@ func TestChatEndpoints(t *testing.T) {
 	}
 	c.call(http.MethodDelete, "/api/subflow/v1/chat/identities/"+identities[0].ID, "", outsiderAuth, http.StatusNotFound)
 	c.call(http.MethodDelete, groupBindings+"/"+bindings[0].ID, "", auth, http.StatusOK)
-	// Unbinding ends the chat page sessions at once.
+	// Unbinding ends the chat page sessions at once, and says so in the log.
+	before := c.auditCount(t, "chatbot.web_session_issued", "failure")
 	c.call(http.MethodGet, base+"group", "", web, http.StatusUnauthorized)
+	if c.auditCount(t, "chatbot.web_session_issued", "failure") != before+1 {
+		t.Fatal("a refused chat page request is not audited")
+	}
+	// Session exchanges are limited per address; a window is audited once.
+	for range 20 {
+		request := httptest.NewRequest(http.MethodPost, "/api/subflow/v1/chat-web/sessions", strings.NewReader(`{"code":"bogus.code"}`))
+		c.mux.ServeHTTP(httptest.NewRecorder(), request)
+	}
+	limited := c.auditCount(t, "chatbot.web_session_issued", "failure")
+	for range 3 {
+		c.call(http.MethodPost, "/api/subflow/v1/chat-web/sessions", `{"code":"bogus.code"}`, nil, http.StatusTooManyRequests)
+	}
+	if c.auditCount(t, "chatbot.web_session_issued", "failure") != limited {
+		t.Fatal("requests past the limit grow the log")
+	}
 	c.call(http.MethodDelete, "/api/subflow/v1/chat/identities/"+identities[0].ID, "", auth, http.StatusOK)
 }

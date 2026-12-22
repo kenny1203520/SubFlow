@@ -148,3 +148,28 @@ func TestTwoFirstWritesMakeOneMember(t *testing.T) {
 		t.Fatalf("%d members added for one identity", added)
 	}
 }
+
+func TestRefusedWebSessionRequestsAreAudited(t *testing.T) {
+	f, group := linkedRoom(t)
+	ctx := context.Background()
+	f.expect("room", "ben", "/add 100 lunch", "Added")
+	session, err := f.chat.ExchangeWebCode(ctx, fragment(t, f.say("ben", "ben", "/web"), "code"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	refused := func(token, reason string) {
+		t.Helper()
+		before := f.audits("chatbot.web_session_issued", "failure")
+		if _, err := f.chat.SessionActor(ctx, token); application.FailureReason(err) != reason {
+			t.Fatalf("got %v, want %s", err, reason)
+		}
+		if f.audits("chatbot.web_session_issued", "failure") != before+1 {
+			t.Fatalf("%s is not audited", reason)
+		}
+	}
+	refused("bogus.sig", "session_invalid")
+	f.remove(group, f.users[2])
+	refused(session.Token, "removed_member")
+	f.expect("room", "ann", "/unbind", "unbound")
+	refused(session.Token, "not_bound")
+}
