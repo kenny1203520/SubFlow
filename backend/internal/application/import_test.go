@@ -501,3 +501,19 @@ func TestImportDoesNotGuessTheScaleOfZeroDecimalAmounts(t *testing.T) {
 		t.Fatalf("ambiguous amount = %+v", preview.Rows[0])
 	}
 }
+
+func TestImportRecognisesRowsAfterTheDefaultsChange(t *testing.T) {
+	f := newSharesFixture(t)
+	data := genericHeader + "2026-08-01,A,10,,," + payerName + "; " + otherName + ",,,,\n"
+	if result, err := f.commit(t, f.payer, data, genericOptions()); err != nil || result.Expenses != 1 {
+		t.Fatalf("first import = %+v, %v", result, err)
+	}
+	for _, mode := range []domain.SplitMode{domain.SplitShares, domain.SplitPercentage, domain.SplitAmount} {
+		options := genericOptions()
+		options.DefaultSplitMode, options.DefaultCurrency = mode, domain.CurrencyUSD
+		preview := f.preview(t, data, options)
+		if preview.Counts.Duplicates != 1 || preview.Counts.Errors != 0 || preview.CanCommit {
+			t.Errorf("mode %s = %+v", mode, preview.Rows[0])
+		}
+	}
+}

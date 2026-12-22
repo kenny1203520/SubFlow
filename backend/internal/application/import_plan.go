@@ -7,8 +7,6 @@ import (
 	"errors"
 	"fmt"
 	"slices"
-	"sort"
-	"strconv"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -206,7 +204,7 @@ func (p *importPlanner) plan(ctx context.Context, row importRow, plan *importPla
 		result.preview.Warnings = []string{scaleWarning}
 	}
 
-	result.fingerprint = p.fingerprint(row, date, amount, currency)
+	result.fingerprint = p.fingerprint(row)
 	if record, ok := p.existing[result.fingerprint]; ok {
 		live, err := p.service.importedRecordExists(ctx, record)
 		if err != nil {
@@ -239,16 +237,11 @@ func (p *importPlanner) plan(ctx context.Context, row importRow, plan *importPla
 	return result, nil
 }
 
-// fingerprint identifies a row by what the file says, so choosing another
-// member or category does not make it look new. Identical rows in one file
-// are told apart by their order.
-func (p *importPlanner) fingerprint(row importRow, date time.Time, amount int64, currency domain.Currency) string {
-	participants := strings.Split(row.participants, ";")
-	for i := range participants {
-		participants[i] = nameKey(participants[i])
-	}
-	sort.Strings(participants)
-	base := strings.Join([]string{row.kind, date.Format("2006-01-02"), row.title, strconv.FormatInt(amount, 10), string(currency), nameKey(row.payer), nameKey(row.receiver), string(row.splitMode), strings.Join(participants, ";"), row.notes}, "\x1f")
+// fingerprint identifies a row by the text of its cells, so choosing another
+// member, category, default split mode or default currency does not make it
+// look new. Identical rows in one file are told apart by their order.
+func (p *importPlanner) fingerprint(row importRow) string {
+	base := strings.Join([]string{row.kind, row.date, row.title, row.amount, row.currency, row.payer, row.receiver, row.splitModeCell, row.participants, row.notes}, "\x1f")
 	p.seen[base]++
 	sum := sha256.Sum256(fmt.Appendf(nil, "%s\x1f%d", base, p.seen[base]))
 	return hex.EncodeToString(sum[:])

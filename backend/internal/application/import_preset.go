@@ -32,6 +32,7 @@ type importRow struct {
 	category                      string
 	payer, receiver               string
 	splitMode                     domain.SplitMode
+	splitModeCell                 string // as written in the file
 	participants                  string
 	notes                         string
 	// noRateColumns marks a SubFlow file without the exchange rate columns.
@@ -139,10 +140,10 @@ func (genericPreset) read(records []csvRecord, options ImportOptions) (importShe
 			line: record.line, kind: importKindExpense,
 			date: cell("date"), title: cell("title"), amount: cell("amount"), currency: cell("currency"),
 			rate: cell("exchangeRate"), category: cell("category"), payer: cell("payer"),
-			participants: cell("participants"), notes: cell("notes"),
+			participants: cell("participants"), notes: cell("notes"), splitModeCell: cell("splitMode"),
 		}
 		var ok bool
-		if row.splitMode, ok = parseSplitMode(cell("splitMode"), options.DefaultSplitMode); !ok {
+		if row.splitMode, ok = parseSplitMode(row.splitModeCell, options.DefaultSplitMode); !ok {
 			row.splitMode = "invalid"
 		}
 		sheet.rows = append(sheet.rows, row)
