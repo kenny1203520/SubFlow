@@ -18,6 +18,7 @@ func Migrations(driver, setupURL string, setupLink *string) []Migration {
 		passwordResetSettings(),
 		usersCollectionRules(),
 		usersLocale(),
+		splitShares(),
 	}
 }
 

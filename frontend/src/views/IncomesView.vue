@@ -22,6 +22,7 @@ import Pagination from '../components/Pagination.vue'
 import PageSizeSelect from '../components/PageSizeSelect.vue'
 import type { Currency, Income, IncomeSplit, SplitMode } from '../api/types'
 import { amountStep, majorToMinor, minorToInput } from '../api/money'
+import { buildSplits, splitsValid, splitStrategies, splitValues } from '../api/splitStrategies'
 import { useI18n } from '../i18n'
 import { timezoneLabel } from '../timezone'
 import { categoryGlyph, categoryLabel } from '../category'
@@ -73,23 +74,22 @@ const sourceGroup = computed(() => workspace.groups.find(group => group.id === e
 const currency = computed(() => form.currency || workspace.currentGroup?.currency || 'TWD')
 const reportingCurrency = computed(() => sourceGroup.value?.currency || (!personal.value ? workspace.currentGroup?.currency : currency.value) || currency.value)
 const participants = computed(() => workspace.members.filter(member => form.participants[member.userId]))
-const splitTotalMinor = computed(() => participants.value.reduce((sum, member) => sum + (form.splitMode === 'amount' ? majorToMinor(form.values[member.userId] || '0', currency.value) : form.splitMode === 'percentage' ? Math.round(Number(form.values[member.userId] || 0) * 100) : 0), 0))
 const incomeMinor = computed(() => majorToMinor(form.amount || '0', currency.value))
 // A true personal (groupless) expense has no split editor at all (see the
 // v-if below), so form.participants is never populated for one — it must
 // always be considered valid rather than falling into the "needs at least
 // one participant" branch below, or the create/save button stays disabled
 // forever.
-const splitValid = computed(() => personal.value && !editing.value?.groupId ? true : form.splitMode === 'equal' ? participants.value.length > 0 : form.splitMode === 'amount' ? splitTotalMinor.value === incomeMinor.value : splitTotalMinor.value === 10000)
+const splitValid = computed(() => personal.value && !editing.value?.groupId ? true : splitsValid(form.splitMode, participants.value.map(member => member.userId), form.values, incomeMinor.value, currency.value))
 watch([currency, reportingCurrency], ([from, to]) => { if (from === to) { form.rateMode = 'automatic'; form.exchangeRate = '' } })
 
 function cancelIncome() { open.value = false; pendingFiles.value = [] }
 function reset() { editingId.value = ''; pendingFiles.value = []; formError.value = ''; rateValid.value = true; receivedOnTouched.value = false; Object.assign(form, { title: '', category: '', categoryId: '', amount: '', currency: workspace.currentGroup?.currency || auth.record?.defaultCurrency || 'TWD', rateMode: 'automatic', exchangeRate: '', earnedBy: auth.record?.id || '', receivedOn: todayInput(viewerTimezone()), notes: '', splitMode: 'equal', participants: {}, values: {} }) }
 async function loadFormCategories() { try { await workspace.loadCategories(personal.value && !editing.value?.groupId ? 'personal' : 'group', editing.value?.groupId || workspace.currentGroupId, 'income') } catch { formError.value = workspace.localizedError || tr('requestFailed') } }
 async function create() { if (!canWrite.value) return; reset(); if (!personal.value) selectableMembers.value.forEach(m => { form.participants[m.userId] = true }); open.value = true; await loadFormCategories() }
-async function edit(item: Income) { if (!canWrite.value) return; reset(); editingId.value = item.id; if (item.groupId && workspace.currentGroupId !== item.groupId) await workspace.selectGroup(item.groupId); const selected = item.splits?.map(split => split.userId) || workspace.members.map(m => m.userId); Object.assign(form, { title: item.title, category: item.category, categoryId: item.categoryId || '', amount: minorToInput(item.amountMinor, item.currency), currency: item.currency || 'TWD', rateMode: item.rateMode || 'automatic', exchangeRate: item.exchangeRate || '', earnedBy: item.earnedBy, receivedOn: toDateInput(item.receivedOn, viewerTimezone()), notes: item.notes, splitMode: item.splitMode || 'equal', participants: Object.fromEntries(selected.map(id => [id, true])), values: Object.fromEntries((item.splits || []).map(split => [split.userId, (item.splitMode === 'percentage' ? (split.percentageBasisPoints || 0) / 100 : minorToInput(split.amountMinor, item.currency)).toString()])) }); open.value = true; await loadFormCategories() }
+async function edit(item: Income) { if (!canWrite.value) return; reset(); editingId.value = item.id; if (item.groupId && workspace.currentGroupId !== item.groupId) await workspace.selectGroup(item.groupId); const selected = item.splits?.map(split => split.userId) || workspace.members.map(m => m.userId); Object.assign(form, { title: item.title, category: item.category, categoryId: item.categoryId || '', amount: minorToInput(item.amountMinor, item.currency), currency: item.currency || 'TWD', rateMode: item.rateMode || 'automatic', exchangeRate: item.exchangeRate || '', earnedBy: item.earnedBy, receivedOn: toDateInput(item.receivedOn, viewerTimezone()), notes: item.notes, splitMode: item.splitMode || 'equal', participants: Object.fromEntries(selected.map(id => [id, true])), values:splitValues(item.splitMode||'equal',item.splits,item.currency) }); open.value = true; await loadFormCategories() }
 async function addCategory(name: string, icon = 'tag') { try { const value = await workspace.createCategory(personal.value && !editing.value?.groupId ? 'personal' : 'group', name, editing.value?.groupId || workspace.currentGroupId, icon, 'income'); form.categoryId = value.id } catch { formError.value = workspace.localizedError || tr('requestFailed') } }
-function canonicalSplits(): IncomeSplit[] { return participants.value.map(member => ({ userId: member.userId, amountMinor: form.splitMode === 'amount' ? majorToMinor(form.values[member.userId] || '0', currency.value) : 0, percentageBasisPoints: form.splitMode === 'percentage' ? Math.round(Number(form.values[member.userId] || 0) * 100) : undefined })) }
+function canonicalSplits(): IncomeSplit[] { return buildSplits(form.splitMode, participants.value.map(member => member.userId), form.values, currency.value) }
 async function submit() {
     if (!splitValid.value || !rateValid.value) return
     const page = listMeta.value.page
@@ -220,21 +220,18 @@ const fieldId = useId()
                 <section v-if="!personal || editing?.groupId" class="ledger-form-section">
                     <div class="ledger-section-heading"><strong>{{ tr('splitMode') }}</strong></div>
                     <label :for="`${fieldId}-6`">{{ tr('splitMode') }}<select :id="`${fieldId}-6`" v-model="form.splitMode">
-                            <option value="equal">{{ tr('splitEqual') }}</option>
-                            <option value="amount">{{ tr('splitAmount') }}</option>
-                            <option value="percentage">{{ tr('splitPercentage') }}</option>
+                            <option v-for="(strategy,mode) in splitStrategies" :key="mode" :value="mode">{{tr(strategy.labelKey)}}</option>
                         </select></label>
                     <fieldset class="split-editor">
                         <legend>{{ tr('participants') }}</legend><label :for="`${fieldId}-7-${member.userId}`" v-for="member in selectableMembers"
                             :key="member.userId" class="split-member"><input :id="`${fieldId}-7-${member.userId}`" v-model="form.participants[member.userId]"
                                 type="checkbox"><span>{{ member.user?.name || member.user?.email }}</span><input
-                                v-if="form.participants[member.userId] && form.splitMode !== 'equal'"
-                                v-model="form.values[member.userId]" type="number" min="0"
-                                :step="form.splitMode === 'percentage' ? '0.01' : amountStep(form.currency)"
+                                v-if="form.participants[member.userId] && splitStrategies[form.splitMode].hasInput"
+                                v-model="form.values[member.userId]" type="number" :min="splitStrategies[form.splitMode].min" :placeholder="splitStrategies[form.splitMode].placeholder"
+                                :step="splitStrategies[form.splitMode].step(form.currency)"
                                 :aria-label="member.user?.name"></label>
                         <p :class="splitValid ? 'success' : 'form-error'">
-                            {{ splitValid ? tr('splitValid') : tr(form.splitMode === 'percentage' ?
-                                'splitInvalidPercentage' : 'splitInvalidAmount') }}
+                            {{ splitValid ? tr('splitValid') : tr(splitStrategies[form.splitMode].invalidKey) }}
                         </p>
                     </fieldset>
                 </section>

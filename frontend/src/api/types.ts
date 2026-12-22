@@ -41,8 +41,8 @@ export interface CaptchaProviderSettings { siteKey?:string; challengeUrl?:string
 export interface Notification { id:string;userId:string;type:string;category:'task'|'exception'|'security';eventKey?:string;title?:string;message?:string;groupId?:string;resourceId?:string;readAt?:string;viewedAt?:string;status:'pending'|'resolved'|'invalid';resolvedAt?:string;outcome?:string;createdAt:string;updatedAt:string }
 export interface NotificationSummary { unread:number;pending:number;unseen:number }
 export interface NotificationPreferences { tasksToast:boolean;tasksEmail:boolean;exceptionsToast:boolean;exceptionsEmail:boolean;securityToast:boolean;securityEmail:boolean }
-export type SplitMode='equal'|'amount'|'percentage'
-export interface BaseSplit  { id?:string;userId:string;amountMinor:number;baseAmountMinor?:number;percentageBasisPoints?:number }
+export type SplitMode='equal'|'amount'|'percentage'|'shares'
+export interface BaseSplit  { id?:string;userId:string;amountMinor:number;baseAmountMinor?:number;percentageBasisPoints?:number;shares?:number }
 export interface ExpenseSplit extends BaseSplit { expenseId?:string }
 export interface IncomeSplit extends BaseSplit { incomeId?:string }
 export interface SubscriptionRevision { id:string;subscriptionId:string;scope:'future'|'one_off';effectiveBillingAt:string;endBillingAt?:string;name:string;category:string;categoryId?:string;amountMinor:number;currency:Currency;baseCurrency:Currency;baseAmountMinor:number;exchangeRate:string;rateScaled:number;exchangeRateDate:string;rateMode:RateMode;paidBy:string;splitMode:SplitMode;splits:ExpenseSplit[];createdAt:string }

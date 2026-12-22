@@ -93,6 +93,7 @@ const (
 	SplitEqual      SplitMode = "equal"
 	SplitAmount     SplitMode = "amount"
 	SplitPercentage SplitMode = "percentage"
+	SplitShares     SplitMode = "shares"
 )
 
 type RateMode string
@@ -729,6 +730,7 @@ type BaseSplit struct {
 	AmountMinor           int64  `json:"amountMinor"`
 	BaseAmountMinor       int64  `json:"baseAmountMinor"`
 	PercentageBasisPoints int    `json:"percentageBasisPoints,omitempty"`
+	Shares                int    `json:"shares,omitempty"`
 }
 
 type ExpenseSplit struct {

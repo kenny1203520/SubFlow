@@ -1052,6 +1052,7 @@ func (r *Repository) ReplaceExpenseSplits(ctx context.Context, expenseID string,
 		record.Set("amount_minor", values[i].AmountMinor)
 		record.Set("base_amount_minor", values[i].BaseAmountMinor)
 		record.Set("percentage_bp", values[i].PercentageBasisPoints)
+		record.Set("shares", values[i].Shares)
 		if err = r.app(ctx).Save(record); err != nil {
 			return err
 		}
@@ -1068,7 +1069,7 @@ func (r *Repository) ListExpenseSplits(ctx context.Context, expenseID string) ([
 	}
 	result := make([]*domain.ExpenseSplit, len(records))
 	for i, record := range records {
-		result[i] = &domain.ExpenseSplit{BaseSplit: domain.BaseSplit{ID: record.Id, UserID: record.GetString("user"), AmountMinor: int64(record.GetFloat("amount_minor")), BaseAmountMinor: int64(record.GetFloat("base_amount_minor")), PercentageBasisPoints: int(record.GetFloat("percentage_bp"))}, ExpenseID: expenseID}
+		result[i] = &domain.ExpenseSplit{BaseSplit: domain.BaseSplit{ID: record.Id, UserID: record.GetString("user"), AmountMinor: int64(record.GetFloat("amount_minor")), BaseAmountMinor: int64(record.GetFloat("base_amount_minor")), PercentageBasisPoints: int(record.GetFloat("percentage_bp")), Shares: int(record.GetFloat("shares"))}, ExpenseID: expenseID}
 	}
 	return result, nil
 }
@@ -1102,6 +1103,7 @@ func (r *Repository) ReassignExpenseUser(ctx context.Context, groupID, fromUserI
 			existing.Set("amount_minor", existing.GetFloat("amount_minor")+rec.GetFloat("amount_minor"))
 			existing.Set("base_amount_minor", existing.GetFloat("base_amount_minor")+rec.GetFloat("base_amount_minor"))
 			existing.Set("percentage_bp", existing.GetFloat("percentage_bp")+rec.GetFloat("percentage_bp"))
+			existing.Set("shares", existing.GetFloat("shares")+rec.GetFloat("shares"))
 			if err = app.Save(existing); err != nil {
 				return err
 			}

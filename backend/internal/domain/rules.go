@@ -397,49 +397,25 @@ func CanonicalSplits[T Split](amount int64, payer string, mode SplitMode, input 
 			break
 		}
 	}
-	switch mode {
-	case SplitEqual:
-		q := amount / int64(len(values))
-		remainder := amount - q*int64(len(values))
-		for i := range values {
-			base := values[i].GetBaseSplit()
-			base.AmountMinor = q
+	strategy, ok := splitStrategies[mode]
+	if !ok {
+		return nil, ErrInvalid
+	}
+	bases := make([]*BaseSplit, len(values))
+	for i := range values {
+		bases[i] = values[i].GetBaseSplit()
+	}
+	if err := strategy.allocate(amount, bases, remainderTarget); err != nil {
+		return nil, err
+	}
+	// Weights belong to their own mode only; never persist stale ones.
+	for _, base := range bases {
+		if mode != SplitPercentage {
 			base.PercentageBasisPoints = 0
 		}
-		values[remainderTarget].GetBaseSplit().AmountMinor += remainder
-	case SplitAmount:
-		var total int64
-		for _, v := range values {
-			base := v.GetBaseSplit()
-			if base.AmountMinor < 0 {
-				return nil, ErrInvalid
-			}
-			total += base.AmountMinor
+		if mode != SplitShares {
+			base.Shares = 0
 		}
-		if total != amount {
-			return nil, ErrInvalid
-		}
-		for i := range values {
-			values[i].GetBaseSplit().PercentageBasisPoints = 0
-		}
-	case SplitPercentage:
-		totalBP := 0
-		var allocated int64
-		for i := range values {
-			base := values[i].GetBaseSplit()
-			if base.PercentageBasisPoints < 0 {
-				return nil, ErrInvalid
-			}
-			totalBP += base.PercentageBasisPoints
-			base.AmountMinor = amount * int64(base.PercentageBasisPoints) / 10000
-			allocated += base.AmountMinor
-		}
-		if totalBP != 10000 {
-			return nil, ErrInvalid
-		}
-		values[remainderTarget].GetBaseSplit().AmountMinor += amount - allocated
-	default:
-		return nil, ErrInvalid
 	}
 	return values, nil
 }

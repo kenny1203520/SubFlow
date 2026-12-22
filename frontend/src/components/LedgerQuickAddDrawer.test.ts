@@ -89,3 +89,30 @@ describe('quick add record kinds', () => {
     wrapper.unmount()
   })
 })
+
+describe('quick add shares split', () => {
+  it('edits stored shares and submits whole weights', async () => {
+    const workspace = useWorkspaceStore()
+    vi.spyOn(workspace, 'loadCategories').mockResolvedValue([])
+    vi.spyOn(workspace, 'selectGroup').mockResolvedValue(undefined as never)
+    const update = vi.spyOn(workspace, 'updateExpense').mockResolvedValue(true)
+    workspace.groupPermissions = ['ledger.expenses.write']
+    workspace.members = [{ userId: 'user-1' }, { userId: 'user-2' }] as typeof workspace.members
+    const record: Expense = { ...expense, groupId: 'group-1', splitMode: 'shares', splits: [{ userId: 'user-1', amountMinor: 4100, shares: 1 }, { userId: 'user-2', amountMinor: 8200, shares: 2 }] }
+    const wrapper = mount(LedgerQuickAddDrawer, {
+      props: { open: false, groupId: 'group-1', date: '2026-10-22', editRecord: record, editKind: 'expense' },
+      global: { stubs: { AppDrawer: { template: '<div><slot /></div>' }, CategorySelect: true, CurrencySelect: true, BaseCombobox: true, ConversionPreview: true, PayerSelect: true } },
+    })
+    await wrapper.setProps({ open: true })
+    await flushPromises()
+    const inputs = wrapper.findAll<HTMLInputElement>('.split-member input[type="number"]')
+    expect(inputs.map(input => [input.element.value, input.attributes('step'), input.attributes('min')])).toEqual([['1', '1', '1'], ['2', '1', '1']])
+    await inputs[0].setValue('0')
+    expect(wrapper.get('.split-editor .form-error').text()).toBe('splitInvalidShares')
+    await inputs[0].setValue('3')
+    await wrapper.get('form').trigger('submit')
+    await flushPromises()
+    expect(update).toHaveBeenCalledWith('expense-1', expect.objectContaining({ splitMode: 'shares', splits: [{ userId: 'user-1', amountMinor: 0, shares: 3 }, { userId: 'user-2', amountMinor: 0, shares: 2 }] }))
+    wrapper.unmount()
+  })
+})

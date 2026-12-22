@@ -82,3 +82,36 @@ func TestDeleteExpenseRejectsUnknownID(t *testing.T) {
 	}
 	scenario.Test(t)
 }
+
+func TestCreateExpenseSharesSplitRoundTripsThroughAPI(t *testing.T) {
+	for name, test := range map[string]struct {
+		shares  string
+		status  int
+		content []string
+	}{
+		"weights are allocated and returned": {"2", http.StatusCreated, []string{`"splitMode":"shares"`, `"amountMinor":300`, `"amountMinor":600`, `"shares":2`}},
+		"zero weight is rejected":            {"0", http.StatusBadRequest, []string{`"code":"invalid_request"`}},
+		"oversized weight is rejected":       {"1000001", http.StatusBadRequest, []string{`"code":"invalid_request"`}},
+	} {
+		t.Run(name, func(t *testing.T) {
+			f := newAPITestApp(t)
+			owner := f.createUser(t, "owner@example.com")
+			member := f.createUser(t, "member@example.com")
+			group := f.seedGroup(t, owner.Id, member.Id)
+			body := `{"title":"Cabin","amountMinor":900,"currency":"TWD","incurredOn":"2026-08-01T00:00:00Z","splitMode":"shares","splits":[{"userId":"` + owner.Id + `","shares":1},{"userId":"` + member.Id + `","shares":` + test.shares + `}]}`
+			scenario := tests.ApiScenario{
+				Name:                  name,
+				Method:                http.MethodPost,
+				URL:                   "/api/subflow/v1/groups/" + group.ID + "/expenses",
+				Body:                  strings.NewReader(body),
+				Headers:               map[string]string{"Authorization": f.token(t, owner)},
+				TestAppFactory:        f.factory(),
+				BeforeTestFunc:        f.beforeTest(),
+				DisableTestAppCleanup: true,
+				ExpectedStatus:        test.status,
+				ExpectedContent:       test.content,
+			}
+			scenario.Test(t)
+		})
+	}
+}
