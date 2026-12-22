@@ -11,6 +11,7 @@ import (
 type Keyring struct {
 	Audit []byte
 	Share []byte
+	Chat  []byte
 }
 
 func DeriveKeyring(root string) (Keyring, error) {
@@ -20,6 +21,7 @@ func DeriveKeyring(root string) (Keyring, error) {
 	return Keyring{
 		Audit: deriveSubkey(root, "subflow/audit/v1"),
 		Share: deriveSubkey(root, "subflow/share-cookie/v1"),
+		Chat:  deriveSubkey(root, "subflow/chat-token/v1"),
 	}, nil
 }
 

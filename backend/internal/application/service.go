@@ -24,6 +24,8 @@ type Service struct {
 	Cipher   security.SettingsCipher
 	AuditKey []byte
 	ShareKey []byte
+	// ChatKey signs chat link tokens and chat web sessions.
+	ChatKey []byte
 	// CAPTCHA application identity is read from PocketBase's Application
 	// settings, never from a separate CAPTCHA environment setting.
 	CaptchaAppName        string
@@ -33,7 +35,7 @@ type Service struct {
 
 func New(stores adapters.Stores, encryptionKey string) *Service {
 	keys, _ := security.DeriveKeyring(encryptionKey)
-	return &Service{Stores: stores, Now: time.Now, Captcha: captcha.NewVerifier(), Cipher: security.NewSettingsCipher(encryptionKey), AuditKey: keys.Audit, ShareKey: keys.Share}
+	return &Service{Stores: stores, Now: time.Now, Captcha: captcha.NewVerifier(), Cipher: security.NewSettingsCipher(encryptionKey), AuditKey: keys.Audit, ShareKey: keys.Share, ChatKey: keys.Chat}
 }
 
 func (s *Service) role(ctx context.Context, groupID, userID string, ownerOnly bool) error {

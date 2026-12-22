@@ -20,6 +20,7 @@ func Migrations(driver, setupURL string, setupLink *string) []Migration {
 		usersLocale(),
 		splitShares(),
 		importRecords(),
+		chatbot(),
 	}
 }
 

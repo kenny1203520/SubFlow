@@ -49,6 +49,11 @@ func (s *Service) repointUserReferences(ctx context.Context, groupID, fromUserID
 	if err := s.Stores.Categories.ReassignUser(ctx, groupID, fromUserID, toUserID); err != nil {
 		return err
 	}
+	if s.Stores.Chat != nil {
+		if err := s.Stores.Chat.Reassign(ctx, groupID, fromUserID, toUserID); err != nil {
+			return err
+		}
+	}
 	if removeFromMembership {
 		if err := s.Stores.Memberships.Delete(ctx, groupID, fromUserID); err != nil {
 			return err
