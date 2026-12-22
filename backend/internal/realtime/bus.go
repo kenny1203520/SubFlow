@@ -20,6 +20,7 @@ type subscriber struct {
 	userID  string
 	groups  map[string]bool
 	ch      chan domain.Event
+	all     bool
 }
 
 func NewBus() *Bus { return &Bus{subscribers: map[int]subscriber{}} }
@@ -27,7 +28,7 @@ func (b *Bus) Publish(_ context.Context, event domain.Event) error {
 	b.mu.RLock()
 	defer b.mu.RUnlock()
 	for _, s := range b.subscribers {
-		if (s.groupID != "" && s.groupID == event.GroupID) || (s.userID != "" && (event.UserID == s.userID || (event.GroupID != "" && s.groups[event.GroupID]))) {
+		if s.all || (s.groupID != "" && s.groupID == event.GroupID) || (s.userID != "" && (event.UserID == s.userID || (event.GroupID != "" && s.groups[event.GroupID]))) {
 			select {
 			case s.ch <- event:
 			default:
@@ -47,6 +48,20 @@ func (b *Bus) SubscribeWorkspace(ctx context.Context, userID string, groupIDs []
 		groups[groupID] = true
 	}
 	b.subscribers[id] = subscriber{userID: userID, groups: groups, ch: ch}
+	b.mu.Unlock()
+	var once sync.Once
+	cancel := func() { once.Do(func() { b.mu.Lock(); delete(b.subscribers, id); close(ch); b.mu.Unlock() }) }
+	go func() { <-ctx.Done(); cancel() }()
+	return ch, cancel
+}
+// SubscribeAll receives every event, for in-process observers that filter by
+// group themselves. It never slows publishers: a full buffer drops events.
+func (b *Bus) SubscribeAll(ctx context.Context) (<-chan domain.Event, func()) {
+	b.mu.Lock()
+	id := b.next
+	b.next++
+	ch := make(chan domain.Event, 256)
+	b.subscribers[id] = subscriber{all: true, ch: ch}
 	b.mu.Unlock()
 	var once sync.Once
 	cancel := func() { once.Do(func() { b.mu.Lock(); delete(b.subscribers, id); close(ch); b.mu.Unlock() }) }
