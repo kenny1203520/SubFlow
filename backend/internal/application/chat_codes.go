@@ -4,10 +4,10 @@ import (
 	"context"
 	"crypto/rand"
 	"errors"
-	"regexp"
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"subflow/internal/domain"
@@ -27,7 +27,42 @@ const (
 	chatCodeWindow   = 10 * time.Minute
 )
 
-var chatCodePattern = regexp.MustCompile(`(?i)SF[- ]?[0-9A-Z]{5}[- ]?[0-9A-Z]{5}`)
+// maxExposedCandidates bounds the lookups one message can cause.
+const maxExposedCandidates = 200
+
+// compactChatText upper-cases text and drops what a code can be broken up
+// with: spaces, line breaks, any kind of dash and invisible characters. Full
+// width letters, as Chinese input methods produce, become ASCII.
+func compactChatText(value string) string {
+	return strings.Map(func(r rune) rune {
+		if r >= '！' && r <= '～' {
+			r -= '！' - '!'
+		}
+		if unicode.IsSpace(r) || unicode.In(r, unicode.Pd, unicode.Cf) || r == '−' {
+			return -1
+		}
+		return unicode.ToUpper(r)
+	}, value)
+}
+
+// chatCodeCandidates finds every place in text that could be a code.
+func chatCodeCandidates(text string) []string {
+	compact := compactChatText(text)
+	var found []string
+	for start := 0; len(found) < maxExposedCandidates; start++ {
+		index := strings.Index(compact[start:], chatCodePrefix)
+		if index < 0 {
+			break
+		}
+		start += index
+		if end := start + len(chatCodePrefix) + chatCodeLength; end <= len(compact) {
+			if _, ok := normalizeChatCode(compact[start:end]); ok {
+				found = append(found, compact[start:end])
+			}
+		}
+	}
+	return found
+}
 
 // ChatLinkCode is what the signed-in user sends to the bot.
 type ChatLinkCode struct {
@@ -38,7 +73,7 @@ type ChatLinkCode struct {
 
 // normalizeChatCode accepts a code however it was retyped.
 func normalizeChatCode(value string) (string, bool) {
-	value = strings.ToUpper(strings.NewReplacer("-", "", " ", "").Replace(value))
+	value = compactChatText(value)
 	body, ok := strings.CutPrefix(value, chatCodePrefix)
 	if !ok || len(body) != chatCodeLength {
 		return "", false
@@ -265,7 +300,7 @@ func (s *ChatService) LinkWithCode(ctx context.Context, identity domain.ChatIden
 // and reports whether there was one.
 func (s *ChatService) RevokeExposedCodes(ctx context.Context, identity domain.ChatIdentity, text string) (bool, error) {
 	exposed := false
-	for _, typed := range chatCodePattern.FindAllString(text, 5) {
+	for _, typed := range chatCodeCandidates(text) {
 		value, err := s.openLinkCode(ctx, typed)
 		if err != nil {
 			var refusal reasonedError

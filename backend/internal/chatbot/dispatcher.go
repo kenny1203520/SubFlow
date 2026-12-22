@@ -105,22 +105,22 @@ func (d *Dispatcher) refuse(ctx context.Context, platform, reason string, cause 
 // event answers one event. The error is for failures that a redelivery should
 // retry, which only happen before the event is claimed.
 func (d *Dispatcher) event(ctx context.Context, platform Platform, settings map[string]string, event Event) (Reply, error) {
-	if event.ID == "" || event.ChatID == "" || event.UserID == "" || len(event.ID) > maxEventID || len(event.ChatID) > maxEventID || len(event.UserID) > maxEventID || len(event.Text) > maxEventText {
-		return Reply{}, nil
-	}
-	command, args, lang, ok := d.router.Match(event.Text, event.Locale, event.Private)
 	identity := domain.ChatIdentity{Platform: platform.Name(), ExternalID: event.UserID, DisplayName: event.UserName}
 	if !event.Private {
-		// Before anything can drop the event: a code others have seen must
-		// stop working, whatever else the message says.
+		// Before anything can drop the event, over-long or incomplete ones
+		// included: a code others have seen must stop working.
 		exposed, err := d.facade.RevokeExposedCodes(ctx, identity, event.Text)
 		if err != nil {
 			return Reply{}, err
 		}
 		if exposed {
-			return Reply{Text: translate(lang, "code_exposed")}, nil
+			return Reply{Text: translate(language(event.Locale, LangZH), "code_exposed")}, nil
 		}
 	}
+	if event.ID == "" || event.ChatID == "" || event.UserID == "" || len(event.ID) > maxEventID || len(event.ChatID) > maxEventID || len(event.UserID) > maxEventID || len(event.Text) > maxEventText {
+		return Reply{}, nil
+	}
+	command, args, lang, ok := d.router.Match(event.Text, event.Locale, event.Private)
 	if !ok {
 		if event.Private {
 			return Reply{Text: translate(lang, "help")}, nil

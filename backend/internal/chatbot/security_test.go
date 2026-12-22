@@ -6,6 +6,7 @@ import (
 	"testing"
 
 	"subflow/internal/application"
+	"subflow/internal/chatbot"
 	"subflow/internal/chatbot/fake"
 	"subflow/internal/domain"
 )
@@ -253,5 +254,41 @@ func TestAHandedOverCodeChangesNothingUntilConfirmed(t *testing.T) {
 	f.expect("victim", "victim", "/link "+code+" confirm", "Linked to the SubFlow account Ben (b***@chat.example)")
 	if owner() != f.users[2] {
 		t.Fatal("the confirmed link did not claim the group")
+	}
+}
+
+func TestExposedCodesAreRevokedHoweverTheyAreWritten(t *testing.T) {
+	f := newFixture(t)
+	ctx := context.Background()
+	wide := func(value string) string {
+		return strings.Map(func(r rune) rune {
+			if r > ' ' && r <= '~' {
+				return r + '！' - '!'
+			}
+			return r
+		}, value)
+	}
+	for name, write := range map[string]func(string) string{
+		"spaces":      func(c string) string { return "/link " + strings.ReplaceAll(c, "-", " ") },
+		"line break":  func(c string) string { return "/link " + c[:3] + c[3:8] + "\n" + c[9:] },
+		"split":       func(c string) string { return "/link " + strings.Join(strings.Split(c, ""), " ") },
+		"doubled":     func(c string) string { return "/link " + strings.ReplaceAll(c, "-", "--") },
+		"long dashes": func(c string) string { return strings.ReplaceAll(c, "-", "—") },
+		"full width":  func(c string) string { return wide(c) },
+		"invisible":   func(c string) string { return c[:4] + "\u200b" + c[4:] },
+		"lower case":  func(c string) string { return "look sf " + strings.ToLower(c) + " here" },
+		"over long":   func(c string) string { return "/link " + c + strings.Repeat(" z", 1100) },
+	} {
+		code := f.code(f.users[1])
+		f.send(f.event("room", "eve", write(code)))
+		if _, err := f.chat.PreviewLinkCode(ctx, identity("x-"+name), code); application.FailureReason(err) != "token_used" {
+			t.Errorf("%s: code still usable: %v", name, err)
+		}
+	}
+	// An event the dispatcher drops still revokes.
+	code := f.code(f.users[1])
+	f.send(chatbot.Event{ChatID: "room", UserID: "eve", Text: code})
+	if _, err := f.chat.PreviewLinkCode(ctx, identity("y"), code); application.FailureReason(err) != "token_used" {
+		t.Errorf("event without an id: code still usable: %v", err)
 	}
 }
