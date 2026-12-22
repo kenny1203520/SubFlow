@@ -61,6 +61,24 @@ func TestChatbotMigrationUpgradesAndIsIdempotent(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	transfers, err := app.FindCollectionByNameOrId(pbadapter.CollectionMemberTransfers)
+	if err != nil {
+		t.Fatal(err)
+	}
+	receiver := core.NewRecord(users)
+	receiver.Set("email", "receiver@example.test")
+	receiver.SetPassword("existing-password-1234")
+	if err := app.Save(receiver); err != nil {
+		t.Fatal(err)
+	}
+	transfer := core.NewRecord(transfers)
+	for key, value := range map[string]any{"group": group.Id, "from_user": user.Id, "to_user": receiver.Id, "status": "accepted"} {
+		transfer.Set(key, value)
+	}
+	if err := app.Save(transfer); err != nil {
+		t.Fatal(err)
+	}
+
 	for range 2 {
 		if err := RunMigrations(context.Background(), app, manager, all, audit); err != nil {
 			t.Fatal(err)
@@ -83,6 +101,9 @@ func TestChatbotMigrationUpgradesAndIsIdempotent(t *testing.T) {
 	}
 	if records, err := app.FindRecordsByFilter(pbadapter.CollectionChatRemovals, "user_id='formermember001'", "", 0, 0); err != nil || len(records) != 1 {
 		t.Fatalf("earlier removal not recorded once: %d, %v", len(records), err)
+	}
+	if records, err := app.FindRecordsByFilter(pbadapter.CollectionChatRemovals, "user_id='"+user.Id+"'", "", 0, 0); err != nil || len(records) != 1 {
+		t.Fatalf("transferred member not recorded once: %d, %v", len(records), err)
 	}
 	events, err := app.FindCollectionByNameOrId(pbadapter.CollectionChatEvents)
 	if err != nil {

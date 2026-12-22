@@ -11,7 +11,7 @@ import (
 
 const (
 	ChatbotID       = "0010_chatbot"
-	ChatbotChecksum = "sha256:6918afa20a0f8d5d880e3d9fa9e55031ff1084110f789a8a188149ec2fe05b8f"
+	ChatbotChecksum = "sha256:8c94f128208f5f3d49828d3ffe129992d2cebc8d4fb6e6ec4d1177c7c7c4bebf"
 )
 
 type chatCollection struct {
@@ -107,21 +107,27 @@ func chatbot() Migration {
 	}
 }
 
-// backfillChatRemovals records the members removed before chats existed, from
-// the audit trail, so linking a chat account cannot bring them back.
+// backfillChatRemovals records who left a group before chats existed, so
+// linking a chat account cannot bring them back: members removed, from the
+// audit trail, and the source of each accepted member transfer.
 func backfillChatRemovals(app core.App) error {
-	removals, err := app.FindRecordsByFilter(pbadapter.CollectionAuditLogs, "action='member.removed' && outcome='success' && group!=''", "", 0, 0)
-	if err != nil {
-		return fmt.Errorf("read member removals: %w", err)
-	}
 	repository := &pbadapter.ChatRepo{Repository: &pbadapter.Repository{App: app}}
-	for _, removal := range removals {
-		groupID, userID := removal.GetString("group"), removal.GetString("resource_id")
-		if _, err := app.FindRecordById(pbadapter.CollectionGroups, groupID); err != nil || userID == "" {
-			continue
+	for _, source := range []struct{ collection, filter, user string }{
+		{pbadapter.CollectionAuditLogs, "action='member.removed' && outcome='success' && group!=''", "resource_id"},
+		{pbadapter.CollectionMemberTransfers, "status='accepted'", "from_user"},
+	} {
+		records, err := app.FindRecordsByFilter(source.collection, source.filter, "", 0, 0)
+		if err != nil {
+			return fmt.Errorf("read departed members from %s: %w", source.collection, err)
 		}
-		if err := repository.MarkRemoved(context.Background(), groupID, userID); err != nil {
-			return fmt.Errorf("record member removal: %w", err)
+		for _, record := range records {
+			groupID, userID := record.GetString("group"), record.GetString(source.user)
+			if _, err := app.FindRecordById(pbadapter.CollectionGroups, groupID); err != nil || userID == "" {
+				continue
+			}
+			if err := repository.MarkRemoved(context.Background(), groupID, userID); err != nil {
+				return fmt.Errorf("record departed member: %w", err)
+			}
 		}
 	}
 	return nil

@@ -3,9 +3,9 @@ package application
 import (
 	"context"
 	"errors"
+	"fmt"
 	"maps"
 	"slices"
-	"fmt"
 	"strings"
 	"time"
 
@@ -733,6 +733,7 @@ func (s *Service) ListSubscriptions(ctx context.Context, userID, groupID string,
 	}
 	return result, err
 }
+
 // UpdateSubscription writes exactly one failure audit for whatever stops the update;
 // the details map carries anything the refusing step wants recorded.
 func (s *Service) UpdateSubscription(ctx context.Context, userID string, v domain.Subscription) (*domain.Subscription, error) {
@@ -1194,6 +1195,7 @@ func (s *Service) ListExpenses(ctx context.Context, userID, groupID string, page
 	}
 	return result, nil
 }
+
 // UpdateExpense writes exactly one failure audit for whatever stops the update;
 // the details map carries anything the refusing step wants recorded.
 func (s *Service) UpdateExpense(ctx context.Context, userID string, v domain.Expense) (*domain.Expense, error) {
