@@ -25,6 +25,18 @@ describe('error localizer', () => {
     for (const code of codes) expect(errorCodeKeys[code], code).toBeTruthy()
   })
 
+  it('covers every code an import can be rejected with', () => {
+    const backend = join(process.cwd(), '../backend/internal')
+    const read = (path: string) => readFileSync(join(backend, path), 'utf8')
+    const sources = ['application/import_file.go', 'application/import_preset.go', 'application/import_service.go'].map(read).join('')
+    const codes = new Set([
+      ...[...sources.matchAll(/importError\("([a-z0-9_]+)"\)/g)].map(match => match[1]!),
+      ...[...read('transport/httpapi/imports.go').matchAll(/return upload, "([a-z_]+)"/g)].map(match => match[1]!),
+    ])
+    expect(codes.size).toBeGreaterThan(10)
+    for (const code of codes) expect(errorCodeKeys[`import_${code}`], code).toBeTruthy()
+  })
+
   it('never echoes the raw server message', () => {
     const reason = new ApiError(503, 'audit_unavailable', '稽核紀錄暫時無法寫入，操作未完成')
     expect(localizeError(reason, en)).toBe(en('errorAuditUnavailable'))

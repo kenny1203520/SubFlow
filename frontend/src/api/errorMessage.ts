@@ -37,6 +37,19 @@ export const errorCodeKeys: Readonly<Record<string, TranslationKey>> = {
   subscription_version_missing: 'errorSubscriptionVersionMissing',
   subscription_split_invalid: 'errorSubscriptionSplitInvalid',
   subscription_post_failed: 'errorSubscriptionPostFailed',
+  import_file_too_large: 'importErrorFileTooLarge',
+  import_too_many_rows: 'importErrorTooManyRows',
+  import_not_utf8: 'importErrorNotUtf8',
+  import_invalid_csv: 'importErrorInvalidCsv',
+  import_no_rows: 'importErrorNoRows',
+  import_missing_header: 'importErrorMissingHeader',
+  import_unknown_preset: 'importErrorInvalidMapping',
+  import_invalid_mapping: 'importErrorInvalidMapping',
+  import_needs_mapping: 'importErrorInvalidMapping',
+  import_missing_file: 'importErrorMissingFile',
+  import_file_changed: 'importErrorFileChanged',
+  import_invalid_rows: 'importErrorInvalidRows',
+  import_invalid_upload: 'errorInvalidUpload',
 }
 
 const detailKeys: Readonly<Record<string, TranslationKey>> = {

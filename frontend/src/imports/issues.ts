@@ -1,0 +1,33 @@
+import type { TranslationKey } from '../i18n'
+
+/** Row-level error and warning codes returned by the import preview. */
+export const importIssueKeys: Readonly<Record<string, TranslationKey>> = {
+  invalid_date: 'importIssueInvalidDate',
+  invalid_currency: 'importIssueInvalidCurrency',
+  invalid_amount: 'importIssueInvalidAmount',
+  missing_title: 'importIssueMissingTitle',
+  title_too_long: 'importIssueTitleTooLong',
+  notes_too_long: 'importIssueNotesTooLong',
+  forbidden: 'importIssueForbidden',
+  invalid_split_mode: 'importIssueInvalidSplitMode',
+  invalid_split: 'importIssueInvalidSplit',
+  split_total_mismatch: 'importIssueSplitTotal',
+  duplicate_participant: 'importIssueDuplicateParticipant',
+  invalid_category: 'importIssueInvalidCategory',
+  invalid_exchange_rate: 'importIssueInvalidRate',
+  rate_unavailable: 'importIssueRateUnavailable',
+  invalid_row: 'importIssueInvalidRow',
+  settlement_currency_mismatch: 'importIssueSettlementCurrency',
+  missing_party: 'importIssueMissingParty',
+  same_party: 'importIssueSameParty',
+  member_not_found: 'importIssueMemberNotFound',
+  member_ambiguous: 'importIssueMemberAmbiguous',
+  member_create_forbidden: 'importIssueMemberForbidden',
+  member_name_too_long: 'importIssueMemberName',
+  too_many_new_members: 'importIssueTooManyMembers',
+  category_defaulted: 'importIssueCategoryDefaulted',
+  exchange_rate_recalculated: 'importIssueRateRecalculated',
+  income_not_supported: 'importIssueIncome',
+  subscription_not_supported: 'importIssueSubscription',
+  unknown_type: 'importIssueUnknownType',
+}
