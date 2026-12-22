@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildSplits, MAX_SPLIT_SHARES, splitsValid, splitStrategies, splitValues } from './splitStrategies'
+import { buildSplits, MAX_SPLIT_SHARES, splitError, splitStrategies, splitValues } from './splitStrategies'
 
 describe('split strategies', () => {
   it('sends only the fields owned by the selected mode', () => {
@@ -13,17 +13,25 @@ describe('split strategies', () => {
   })
 
   it('accepts whole positive shares, blank meaning one', () => {
-    expect(splitsValid('shares', ['a', 'b'], { a: 3 }, 999, 'TWD')).toBe(true)
-    for (const value of [0, -1, 1.5, MAX_SPLIT_SHARES + 1, 'x']) expect(splitsValid('shares', ['a'], { a: value as string }, 1, 'TWD')).toBe(false)
-    expect(splitsValid('shares', [], {}, 1, 'TWD')).toBe(false)
+    expect(splitError('shares', ['a', 'b'], { a: 3 }, 999, 'TWD', 'a')).toBeNull()
+    for (const value of [0, -1, 1.5, MAX_SPLIT_SHARES + 1, 'x']) expect(splitError('shares', ['a'], { a: value as string }, 1, 'TWD', 'a')).toBe('splitInvalidShares')
+    expect(splitError('shares', [], {}, 1, 'TWD', 'a')).toBe('splitInvalidShares')
   })
 
   it('keeps the existing amount and percentage total rules', () => {
-    expect(splitsValid('amount', ['a', 'b'], { a: '1', b: '2' }, 300, 'TWD')).toBe(true)
-    expect(splitsValid('amount', ['a'], { a: '1' }, 300, 'TWD')).toBe(false)
-    expect(splitsValid('percentage', ['a', 'b'], { a: '33.33', b: '66.67' }, 0, 'TWD')).toBe(true)
-    expect(splitsValid('percentage', ['a'], { a: '99' }, 0, 'TWD')).toBe(false)
-    expect(splitsValid('equal', ['a'], {}, 0, 'TWD')).toBe(true)
+    expect(splitError('amount', ['a', 'b'], { a: '1', b: '2' }, 300, 'TWD', 'a')).toBeNull()
+    expect(splitError('amount', ['a'], { a: '1' }, 300, 'TWD', 'a')).toBe('splitInvalidAmount')
+    expect(splitError('percentage', ['a', 'b'], { a: '33.33', b: '66.67' }, 0, 'TWD', 'a')).toBeNull()
+    expect(splitError('percentage', ['a'], { a: '99' }, 0, 'TWD', 'a')).toBe('splitInvalidPercentage')
+    expect(splitError('equal', ['a'], {}, 0, 'TWD', 'a')).toBeNull()
+  })
+
+  it('refuses a split that would leave someone owing nothing', () => {
+    expect(splitError('shares', ['a', 'b'], { a: 100 }, 50, 'TWD', 'a')).toBe('splitZeroShare')
+    expect(splitError('shares', ['b', 'a'], { a: 100 }, 50, 'TWD', 'b')).toBeNull()
+    expect(splitError('percentage', ['a', 'b'], { a: '100', b: '0' }, 100, 'TWD', 'a')).toBe('splitZeroShare')
+    expect(splitError('amount', ['a', 'b'], { a: '1' }, 100, 'TWD', 'a')).toBe('splitZeroShare')
+    expect(splitError('equal', ['a', 'b', 'c'], {}, 2, 'TWD', 'a')).toBe('splitZeroShare')
   })
 
   it('restores the form value from a stored split', () => {

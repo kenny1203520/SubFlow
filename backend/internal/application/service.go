@@ -783,7 +783,7 @@ func (s *Service) UpdateSubscription(ctx context.Context, userID string, v domai
 		}
 		v.Splits, err = domain.CanonicalSplits(v.AmountMinor, v.PaidBy, v.SplitMode, v.Splits, members)
 		if err != nil {
-			return nil, err
+			return nil, s.auditedFailure(ctx, userID, v.GroupID, "subscription.updated", "subscription", v.ID, failureReason(err), err)
 		}
 		for i := range v.Splits {
 			v.Splits[i].BaseAmountMinor, err = domain.ConvertMinor(v.Splits[i].AmountMinor, v.Currency, v.BaseCurrency, v.RateScaled)
@@ -1203,7 +1203,7 @@ func (s *Service) UpdateExpense(ctx context.Context, userID string, v domain.Exp
 		}
 		v.Splits, err = domain.CanonicalSplits(v.AmountMinor, v.PaidBy, v.SplitMode, v.Splits, members)
 		if err != nil {
-			return nil, err
+			return nil, s.auditedFailure(ctx, userID, v.GroupID, "expense.updated", "expense", v.ID, failureReason(err), err)
 		}
 	}
 	if v.Currency == "" {

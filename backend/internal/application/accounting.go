@@ -188,12 +188,18 @@ func (s *Service) PostDueSubscriptions(ctx context.Context) error {
 	if err != nil {
 		return err
 	}
+	// One subscription that cannot be posted must not starve the ones after it.
+	var failures []error
 	for i := range values {
+		billingAt := values[i].NextBilling
 		if err := s.postSubscriptionOccurrence(ctx, &values[i]); err != nil {
-			return err
+			failures = append(failures, fmt.Errorf("post subscription %s: %w", values[i].ID, err))
+			if recordErr := s.recordOccurrenceFailure(ctx, &values[i], billingAt, "subscription_post_failed"); recordErr != nil {
+				failures = append(failures, fmt.Errorf("record subscription %s failure: %w", values[i].ID, recordErr))
+			}
 		}
 	}
-	return nil
+	return errors.Join(failures...)
 }
 
 // revisionSplits computes the per-member split for a revision, converted to

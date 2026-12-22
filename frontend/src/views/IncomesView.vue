@@ -22,7 +22,7 @@ import Pagination from '../components/Pagination.vue'
 import PageSizeSelect from '../components/PageSizeSelect.vue'
 import type { Currency, Income, IncomeSplit, SplitMode } from '../api/types'
 import { amountStep, majorToMinor, minorToInput } from '../api/money'
-import { buildSplits, splitsValid, splitStrategies, splitValues } from '../api/splitStrategies'
+import { buildSplits, splitError, splitStrategies, splitValues } from '../api/splitStrategies'
 import { useI18n } from '../i18n'
 import { timezoneLabel } from '../timezone'
 import { categoryGlyph, categoryLabel } from '../category'
@@ -80,7 +80,8 @@ const incomeMinor = computed(() => majorToMinor(form.amount || '0', currency.val
 // always be considered valid rather than falling into the "needs at least
 // one participant" branch below, or the create/save button stays disabled
 // forever.
-const splitValid = computed(() => personal.value && !editing.value?.groupId ? true : splitsValid(form.splitMode, participants.value.map(member => member.userId), form.values, incomeMinor.value, currency.value))
+const splitProblem = computed(() => personal.value && !editing.value?.groupId ? null : splitError(form.splitMode, participants.value.map(member => member.userId), form.values, incomeMinor.value, currency.value, form.earnedBy || auth.record?.id || ''))
+const splitValid = computed(() => splitProblem.value === null)
 watch([currency, reportingCurrency], ([from, to]) => { if (from === to) { form.rateMode = 'automatic'; form.exchangeRate = '' } })
 
 function cancelIncome() { open.value = false; pendingFiles.value = [] }
@@ -231,7 +232,7 @@ const fieldId = useId()
                                 :step="splitStrategies[form.splitMode].step(form.currency)"
                                 :aria-label="member.user?.name"></label>
                         <p :class="splitValid ? 'success' : 'form-error'">
-                            {{ splitValid ? tr('splitValid') : tr(splitStrategies[form.splitMode].invalidKey) }}
+                            {{ splitValid ? tr('splitValid') : tr(splitProblem || 'splitValid') }}
                         </p>
                     </fieldset>
                 </section>

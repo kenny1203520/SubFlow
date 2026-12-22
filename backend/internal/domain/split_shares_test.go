@@ -34,7 +34,6 @@ func TestCanonicalSplitsShares(t *testing.T) {
 		{"proportional", 600, "a", map[string]int{"a": 1, "b": 2, "c": 3}, map[string]int64{"a": 100, "b": 200, "c": 300}},
 		{"remainder goes to payer", 100, "b", map[string]int{"a": 1, "b": 1, "c": 1}, map[string]int64{"a": 33, "b": 34, "c": 33}},
 		{"absent payer leaves remainder to first participant", 101, "c", map[string]int{"a": 1, "b": 1}, map[string]int64{"a": 51, "b": 50}},
-		{"fewer units than participants", 2, "c", map[string]int{"a": 1, "b": 1, "c": 1}, map[string]int64{"a": 0, "b": 0, "c": 2}},
 		{"no int64 overflow", math.MaxInt64, "a", map[string]int{"a": MaxSplitShares, "b": MaxSplitShares}, map[string]int64{"a": math.MaxInt64/2 + 1, "b": math.MaxInt64 / 2}},
 		{"zero total", 0, "a", map[string]int{"a": 2, "b": 1}, map[string]int64{"a": 0, "b": 0}},
 	}
@@ -100,5 +99,32 @@ func TestCanonicalSplitsSharesForeignCurrencyBaseAmounts(t *testing.T) {
 	got = CanonicalBaseSplits(total, "a", got)
 	if got[0].BaseAmountMinor+got[1].BaseAmountMinor != total {
 		t.Fatalf("base amounts %d + %d != %d", got[0].BaseAmountMinor, got[1].BaseAmountMinor, total)
+	}
+}
+
+func TestCanonicalSplitsRejectsZeroAllocationInEveryMode(t *testing.T) {
+	members := []string{"a", "b", "c"}
+	split := func(id string, base BaseSplit) *ExpenseSplit {
+		base.UserID = id
+		return &ExpenseSplit{BaseSplit: base}
+	}
+	for name, test := range map[string]struct {
+		mode   SplitMode
+		amount int64
+		input  []*ExpenseSplit
+	}{
+		"shares rounding to nothing": {SplitShares, 50, []*ExpenseSplit{split("a", BaseSplit{Shares: 100}), split("b", BaseSplit{Shares: 1})}},
+		"zero percentage":            {SplitPercentage, 100, []*ExpenseSplit{split("a", BaseSplit{PercentageBasisPoints: 10000}), split("b", BaseSplit{})}},
+		"zero amount":                {SplitAmount, 100, []*ExpenseSplit{split("a", BaseSplit{AmountMinor: 100}), split("b", BaseSplit{})}},
+		"fewer units than members":   {SplitEqual, 2, []*ExpenseSplit{split("a", BaseSplit{}), split("b", BaseSplit{}), split("c", BaseSplit{})}},
+	} {
+		if _, err := CanonicalSplits(test.amount, "a", test.mode, test.input, members); !errors.Is(err, ErrInvalid) {
+			t.Fatalf("%s: err = %v", name, err)
+		}
+	}
+	// The payer's remainder can lift an otherwise empty share above zero.
+	got, err := CanonicalSplits(50, "b", SplitShares, []*ExpenseSplit{split("a", BaseSplit{Shares: 100}), split("b", BaseSplit{Shares: 1})}, members)
+	if err != nil || got[0].AmountMinor != 49 || got[1].AmountMinor != 1 {
+		t.Fatalf("remainder allocation = %v err=%v", splitAmounts(got), err)
 	}
 }

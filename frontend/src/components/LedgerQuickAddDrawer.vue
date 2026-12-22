@@ -9,7 +9,7 @@ import PayerSelect from './PayerSelect.vue'
 import ConversionPreview from './ConversionPreview.vue'
 import { useAuthStore } from '../stores/auth'
 import { useWorkspaceStore } from '../stores/workspace'
-import { buildSplits, splitsValid, splitStrategies, splitValues } from '../api/splitStrategies'
+import { buildSplits, splitError, splitStrategies, splitValues } from '../api/splitStrategies'
 import type { BillingCycle, Currency, Expense, Income, LedgerKind, SplitMode, Subscription, SubscriptionStatus } from '../api/types'
 import { amountStep, majorToMinor, minorToInput } from '../api/money'
 
@@ -62,7 +62,8 @@ const cycleOptions = computed(() => [{ value: 'daily', label: tr('daily') }, { v
 
 const selectedMembers = computed(() => members.value.filter(member => form.participants[member.userId]))
 const amountMinor = computed(() => majorToMinor(form.amount || '0', form.currency))
-const splitValid = computed(() => personal.value || splitsValid(form.splitMode, selectedMembers.value.map(member => member.userId), form.values, amountMinor.value, form.currency))
+const splitProblem = computed(() => personal.value ? null : splitError(form.splitMode, selectedMembers.value.map(member => member.userId), form.values, amountMinor.value, form.currency, form.payer))
+const splitValid = computed(() => splitProblem.value === null)
 
 function reset() {
   error.value = ''
@@ -219,7 +220,7 @@ const fieldId = useId()
             <span>{{ member.user?.name || member.user?.email || member.userId }}</span>
             <input v-if="form.participants[member.userId] && splitStrategies[form.splitMode].hasInput" v-model="form.values[member.userId]" type="number" :min="splitStrategies[form.splitMode].min" :placeholder="splitStrategies[form.splitMode].placeholder" :step="splitStrategies[form.splitMode].step(form.currency)" :aria-label="member.user?.name || member.userId">
           </label>
-          <p :class="splitValid ? 'success' : 'form-error'">{{ splitValid ? tr('splitValid') : tr(splitStrategies[form.splitMode].invalidKey) }}</p>
+          <p :class="splitValid ? 'success' : 'form-error'">{{ splitValid ? tr('splitValid') : tr(splitProblem || 'splitValid') }}</p>
         </fieldset>
       </section>
       <section v-if="mode==='subscription'" class="ledger-form-section">

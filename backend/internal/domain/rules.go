@@ -408,6 +408,15 @@ func CanonicalSplits[T Split](amount int64, payer string, mode SplitMode, input 
 	if err := strategy.allocate(amount, bases, remainderTarget); err != nil {
 		return nil, err
 	}
+	// A participant who owes nothing is not a participant: the split tables
+	// reject a zero amount. A zero total (incomes allow one) is the exception.
+	if amount > 0 {
+		for _, base := range bases {
+			if base.AmountMinor <= 0 {
+				return nil, ErrInvalid
+			}
+		}
+	}
 	// Weights belong to their own mode only; never persist stale ones.
 	for _, base := range bases {
 		if mode != SplitPercentage {

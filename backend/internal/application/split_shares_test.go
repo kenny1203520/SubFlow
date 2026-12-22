@@ -14,6 +14,7 @@ import (
 	"subflow/internal/adapters/pocketbase"
 	"subflow/internal/application"
 	"subflow/internal/domain"
+	"subflow/internal/ports"
 )
 
 type sharesFixture struct {
@@ -194,5 +195,95 @@ func TestSubscriptionSharesSplitSurvivesStorageAndExport(t *testing.T) {
 		if !strings.Contains(string(data), "shares-payer@example.com:"+amount) && !strings.Contains(string(data), "shares-other@example.com:"+amount) {
 			t.Fatalf("export is missing shares allocation %s:\n%s", amount, data)
 		}
+	}
+}
+
+func TestZeroAllocationFailsCleanlyAndIsAudited(t *testing.T) {
+	f := newSharesFixture(t)
+	ctx := context.Background()
+	poisoned := f.expense(100, 1)
+	poisoned.AmountMinor, poisoned.Currency = 50, domain.CurrencyTWD
+
+	if _, err := f.service.CreateExpense(ctx, f.payer, poisoned); !errors.Is(err, domain.ErrInvalid) {
+		t.Fatalf("create expense error = %v", err)
+	}
+	created, err := f.service.CreateExpense(ctx, f.payer, f.expense(1, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	poisoned.ID = created.ID
+	if _, err = f.service.UpdateExpense(ctx, f.payer, poisoned); !errors.Is(err, domain.ErrInvalid) {
+		t.Fatalf("update expense error = %v", err)
+	}
+	subscription := domain.Subscription{
+		GroupID: f.group.ID, Name: "Tiny", AmountMinor: 50, Currency: domain.CurrencyTWD, PaidBy: f.payer,
+		SplitMode: domain.SplitShares, Splits: poisoned.Splits, BillingCycle: domain.BillingMonthly,
+		StartsOn: f.service.Now(), NextBilling: f.service.Now(), Status: domain.SubscriptionActive,
+	}
+	if _, err = f.service.CreateSubscription(ctx, f.payer, subscription); !errors.Is(err, domain.ErrInvalid) {
+		t.Fatalf("create subscription error = %v", err)
+	}
+	subscription.AmountMinor = 5000
+	saved, err := f.service.CreateSubscription(ctx, f.payer, subscription)
+	if err != nil {
+		t.Fatal(err)
+	}
+	subscription.ID, subscription.AmountMinor = saved.ID, 50
+	if _, err = f.service.UpdateSubscription(ctx, f.payer, subscription); !errors.Is(err, domain.ErrInvalid) {
+		t.Fatalf("update subscription error = %v", err)
+	}
+	for _, action := range []string{"expense.created", "expense.updated", "subscription.created", "subscription.updated"} {
+		if results := f.auditResults(t, action); results["failure"] != 1 {
+			t.Fatalf("%s audit results = %v", action, results)
+		}
+	}
+}
+
+type failingExpenseSplits struct {
+	ports.ExpenseRepository
+	title string
+}
+
+func (f failingExpenseSplits) ReplaceSplits(ctx context.Context, id string, splits []*domain.ExpenseSplit) error {
+	expense, err := f.ExpenseRepository.Get(ctx, id)
+	if err != nil {
+		return err
+	}
+	if expense.Title == f.title {
+		return errors.New("poisoned split write")
+	}
+	return f.ExpenseRepository.ReplaceSplits(ctx, id, splits)
+}
+
+func TestPostDueSubscriptionsContinuesPastAFailure(t *testing.T) {
+	f := newSharesFixture(t)
+	ctx := context.Background()
+	var ids []string
+	for i, name := range []string{"Poisoned", "Healthy"} {
+		created, err := f.service.CreateSubscription(ctx, f.payer, domain.Subscription{
+			GroupID: f.group.ID, Name: name, AmountMinor: 1000, Currency: domain.CurrencyTWD, PaidBy: f.payer,
+			SplitMode: domain.SplitShares, Splits: f.expense(1, 1).Splits, BillingCycle: domain.BillingMonthly,
+			StartsOn: f.service.Now().AddDate(0, 0, i), Status: domain.SubscriptionActive,
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, created.ID)
+	}
+	later := f.service.Now().AddDate(0, 0, 3)
+	f.service.Now = func() time.Time { return later }
+	f.service.Stores.Expenses = failingExpenseSplits{ExpenseRepository: f.stores.Expenses, title: "Poisoned"}
+
+	if err := f.service.PostDueSubscriptions(ctx); err == nil || !strings.Contains(err.Error(), ids[0]) {
+		t.Fatalf("posting error = %v", err)
+	}
+	for id, want := range map[string]string{ids[0]: "failed", ids[1]: "posted"} {
+		occurrences, err := f.stores.Subscriptions.ListOccurrences(ctx, id)
+		if err != nil || len(occurrences) != 1 || occurrences[0].Status != want {
+			t.Fatalf("occurrences of %s = %+v err=%v, want %s", id, occurrences, err, want)
+		}
+	}
+	if results := f.auditResults(t, "subscription.occurrence_failed"); results["failure"] != 1 {
+		t.Fatalf("occurrence failure audit = %v", results)
 	}
 }
