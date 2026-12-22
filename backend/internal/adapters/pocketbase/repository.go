@@ -925,15 +925,8 @@ func (r *Repository) ReassignSubscriptionUser(ctx context.Context, groupID, from
 		}
 		var splits []*domain.ExpenseSplit
 		if err = json.Unmarshal([]byte(rec.GetString("splits")), &splits); err == nil {
-			splitsChanged := false
-			for i := range splits {
-				if splits[i].UserID == fromUserID {
-					splits[i].UserID = toUserID
-					splitsChanged = true
-				}
-			}
-			if splitsChanged {
-				rec.Set("splits", splits)
+			if merged, splitsChanged := domain.MergeSplitUser(splits, fromUserID, toUserID); splitsChanged {
+				rec.Set("splits", merged)
 				changed = true
 			}
 		}
@@ -952,11 +945,9 @@ func (r *Repository) ReassignSubscriptionUser(ctx context.Context, groupID, from
 				revisions[i].PaidBy = toUserID
 				revChanged = true
 			}
-			for j := range revisions[i].Splits {
-				if revisions[i].Splits[j].UserID == fromUserID {
-					revisions[i].Splits[j].UserID = toUserID
-					revChanged = true
-				}
+			if merged, splitsChanged := domain.MergeSplitUser(revisions[i].Splits, fromUserID, toUserID); splitsChanged {
+				revisions[i].Splits = merged
+				revChanged = true
 			}
 			if revChanged {
 				if err = r.UpdateSubscriptionRevision(ctx, &revisions[i]); err != nil {

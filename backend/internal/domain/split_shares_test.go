@@ -128,3 +128,23 @@ func TestCanonicalSplitsRejectsZeroAllocationInEveryMode(t *testing.T) {
 		t.Fatalf("remainder allocation = %v err=%v", splitAmounts(got), err)
 	}
 }
+
+func TestMergeSplitUserAddsEveryFigure(t *testing.T) {
+	input := []*ExpenseSplit{
+		{BaseSplit: BaseSplit{UserID: "keep", AmountMinor: 10, BaseAmountMinor: 100, PercentageBasisPoints: 2500, Shares: 1}},
+		{BaseSplit: BaseSplit{UserID: "other", AmountMinor: 5}},
+		{BaseSplit: BaseSplit{UserID: "gone", AmountMinor: 30, BaseAmountMinor: 300, PercentageBasisPoints: 7500, Shares: 3}},
+	}
+	got, changed := MergeSplitUser(input, "gone", "keep")
+	want := BaseSplit{UserID: "keep", AmountMinor: 40, BaseAmountMinor: 400, PercentageBasisPoints: 10_000, Shares: 4}
+	if !changed || len(got) != 2 || got[0].BaseSplit != want {
+		t.Fatalf("merged = %+v changed=%v", got, changed)
+	}
+	renamed, changed := MergeSplitUser([]*ExpenseSplit{{BaseSplit: BaseSplit{UserID: "gone", Shares: 2}}}, "gone", "keep")
+	if !changed || len(renamed) != 1 || renamed[0].UserID != "keep" || renamed[0].Shares != 2 {
+		t.Fatalf("renamed = %+v changed=%v", renamed, changed)
+	}
+	if _, changed = MergeSplitUser(got, "absent", "keep"); changed {
+		t.Fatal("unrelated user reported as changed")
+	}
+}
