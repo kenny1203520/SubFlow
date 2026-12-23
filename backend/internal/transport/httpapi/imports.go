@@ -35,7 +35,12 @@ func readImportUpload(e *core.RequestEvent) (importUpload, string) {
 		}
 		return upload, "invalid_upload"
 	}
-	defer e.Request.MultipartForm.RemoveAll()
+	defer func() {
+		// Leftover temporary files must not fail an upload that was already read.
+		if err := e.Request.MultipartForm.RemoveAll(); err != nil {
+			e.App.Logger().Warn("remove import upload temporary files", "error", err)
+		}
+	}()
 	file, _, err := e.Request.FormFile("file")
 	if err != nil {
 		return upload, "missing_file"
