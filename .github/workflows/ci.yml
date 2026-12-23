@@ -57,7 +57,7 @@ jobs:
 
       # --new-from-rev scopes findings to lines changed since the diff base,
       # so this can be added without a full-repo cleanup pass first.
-      # golangci-lint v2 is required here: backend/go.mod declares Go 1.27.3,
+      # golangci-lint v2 is required here: backend/go.mod declares Go 1.27.5,
       # and golangci-lint refuses to run when it was built with an
       # older Go toolchain than the target module declares (v1.61.0 was
       # built with go1.23.1 and fails with "the Go language version ...
