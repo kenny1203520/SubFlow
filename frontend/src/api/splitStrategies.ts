@@ -79,7 +79,8 @@ function hasEmptyShare(weights: number[], totalMinor: number, payerIndex: number
 /** The message key explaining why a split cannot be saved, or null when it can. */
 export function splitError(mode: SplitMode, userIds: string[], values: SplitFormValues, totalMinor: number, currency: Currency | string, payerId: string) {
   const strategy = splitStrategies[mode]
-  const ids = [...userIds].sort()
+  // Code-unit order, not locale order: the server hands out remainder units in this order.
+  const ids = [...userIds].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0))
   const entered = ids.map(id => values[id])
   if (!ids.length || !strategy.isValid(entered, totalMinor, currency)) return strategy.invalidKey
   const sharing = ids

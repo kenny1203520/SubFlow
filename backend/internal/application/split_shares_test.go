@@ -245,7 +245,7 @@ type failingExpenseSplits struct {
 }
 
 func (f failingExpenseSplits) ReplaceSplits(ctx context.Context, id string, splits []*domain.ExpenseSplit) error {
-	expense, err := f.ExpenseRepository.Get(ctx, id)
+	expense, err := f.Get(ctx, id)
 	if err != nil {
 		return err
 	}
