@@ -8,6 +8,7 @@ import (
 	"log"
 	"os"
 	"strings"
+	"sync/atomic"
 
 	"ganigeorgiev.com/pocketbase/pocketbase"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
@@ -42,6 +43,23 @@ func registerUpgradeBootstrap(app *pocketbase.PocketBase, manager *upgrade.Manag
 		return nil
 	})
 	return &setupLink
+}
+
+// completeUpgradeOnBootstrap completes the upgrade for a one-shot command while
+// the database is still open: PocketBase closes it before Start returns.
+func completeUpgradeOnBootstrap(app core.App, manager *upgrade.Manager, driver, encryptionKey string, completed *atomic.Bool) {
+	app.OnBootstrap().BindFunc(func(event *core.BootstrapEvent) error {
+		if err := event.Next(); err != nil {
+			return err
+		}
+		if err := manager.Complete(func() error {
+			return upgrade.ReconcileDurableEvents(context.Background(), event.App, driver, manager.Dir, encryptionKey)
+		}); err != nil {
+			return err
+		}
+		completed.Store(true)
+		return nil
+	})
 }
 
 type upgradeStatusOutput struct {

@@ -14,6 +14,7 @@ import (
 	"time"
 
 	"ganigeorgiev.com/pocketbase/pocketbase"
+	"ganigeorgiev.com/pocketbase/pocketbase/cmd"
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	_ "ganigeorgiev.com/pocketbase/pocketbase/migrations"
 
@@ -192,13 +193,17 @@ func main() {
 	registerPocketBaseSettingsAudit(app, runtime.EncryptionKey)
 	registerUsersRecordAudit(app, runtime.EncryptionKey)
 	events := realtime.NewBus()
-	setupLink := registerUpgradeBootstrap(app, manager, "pocketbase", setupURL, runtime.EncryptionKey)
 	realtime.BindRecordEvents(app, events)
 	background, stopBackground := backgroundContext(app)
 	defer stopBackground()
 	// Set once the upgrade has completed; later serve errors are runtime
 	// failures and must not be recorded as a failed upgrade.
 	var ready atomic.Bool
+	if !isServe {
+		// Bound outermost so it runs once migrations and verification are done.
+		completeUpgradeOnBootstrap(app, manager, "pocketbase", runtime.EncryptionKey, &ready)
+	}
+	setupLink := registerUpgradeBootstrap(app, manager, "pocketbase", setupURL, runtime.EncryptionKey)
 	app.OnServe().BindFunc(func(e *core.ServeEvent) error {
 		e.Server.TLSConfig = certificates.TLSConfig()
 		stores, err := adapters.New("pocketbase", e.App)
@@ -316,6 +321,13 @@ func main() {
 	if err := app.Start(); err != nil {
 		stopProgress()
 		code := recordServeFailure(manager, ready.Load(), err, log.Printf)
+		if !isServe {
+			// A command reports its failure to the caller. Once the upgrade is
+			// complete it says nothing about the data.
+			log.Printf("SubFlow command failed: %v", err)
+			_ = manager.Close()
+			os.Exit(1)
+		}
 		if ready.Load() {
 			// The data is at a completed version: exit so the supervisor can
 			// restart, and leave the upgrade state alone.
@@ -323,19 +335,16 @@ func main() {
 			_ = manager.Close()
 			os.Exit(1)
 		}
-		log.Printf("SubFlow stopped (%s)", code)
+		if code == "audit_unavailable" {
+			// The code alone does not say which audit write failed or why.
+			log.Printf("SubFlow stopped (%s): %v", code, err)
+		} else {
+			log.Printf("SubFlow stopped (%s)", code)
+		}
 		if statusServer != nil {
 			waitForShutdown()
 		}
 		return
-	}
-	if !isServe {
-		if err := manager.Complete(func() error {
-			return upgrade.ReconcileDurableEvents(context.Background(), app, "pocketbase", manager.Dir, runtime.EncryptionKey)
-		}); err != nil {
-			_ = manager.Fail("upgrade_finalize_failed")
-			log.Printf("SubFlow command completed but upgrade state could not be finalized: %v", err)
-		}
 	}
 }
 
@@ -345,7 +354,16 @@ func safePocketBaseCommand(args []string) bool {
 			return true
 		}
 	}
-	return false
+	return unknownPocketBaseCommand(args)
+}
+
+// unknownPocketBaseCommand reports a command PocketBase rejects without opening
+// the database, so it must not start an upgrade or be recorded as a failed one.
+func unknownPocketBaseCommand(args []string) bool {
+	app := pocketbase.New()
+	app.RootCmd.AddCommand(cmd.NewSuperuserCommand(app), cmd.NewServeCommand(app, false))
+	_, _, err := app.RootCmd.Find(args[1:])
+	return err != nil
 }
 
 func waitForShutdown() {
