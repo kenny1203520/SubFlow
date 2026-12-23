@@ -52,7 +52,7 @@ func linkAccount(ctx context.Context, facade Facade, i *Invocation) (Reply, erro
 	if confirmed {
 		target, err := facade.LinkWithCode(ctx, i.Identity, code)
 		if err == nil {
-			return i.say("linked", target.Name, target.MaskedEmail), nil
+			return i.say("linked", application.CleanChatName(target.Name), target.MaskedEmail), nil
 		}
 		if application.FailureReason(err) != "confirm_required" {
 			return Reply{}, err
@@ -62,13 +62,13 @@ func linkAccount(ctx context.Context, facade Facade, i *Invocation) (Reply, erro
 	if err != nil {
 		return Reply{}, err
 	}
-	lines := []string{i.text("link_preview", target.Name, target.MaskedEmail)}
+	lines := []string{i.text("link_preview", application.CleanChatName(target.Name), target.MaskedEmail)}
 	for _, move := range target.Moves {
 		key := "link_moves"
 		if move.Owner {
 			key = "link_moves_owner"
 		}
-		lines = append(lines, i.text(key, move.Group))
+		lines = append(lines, i.text(key, application.CleanChatName(move.Group)))
 	}
 	lines = append(lines, i.text("link_confirm", code))
 	return Reply{Text: strings.Join(lines, "\n")}, nil

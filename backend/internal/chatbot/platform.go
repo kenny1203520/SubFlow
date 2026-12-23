@@ -46,6 +46,10 @@ type Event struct {
 	Private bool
 	// ReplyToken is whatever the adapter needs to answer this event.
 	ReplyToken string
+	// MovedTo is set when the platform replaced ChatID with another id, as
+	// Telegram does when a group becomes a supergroup. Such an event carries
+	// no command and its binding follows the chat.
+	MovedTo string
 }
 
 // Button either sends Command back to the bot or opens URL.
@@ -116,6 +120,12 @@ type Platform interface {
 // Pusher is implemented by platforms that can message a chat unprompted.
 type Pusher interface {
 	Push(ctx context.Context, chatID string, reply Reply) error
+}
+
+// Abandoner is implemented by platforms that acknowledge a request before the
+// command runs. Abandon replaces what they already showed when it cannot run.
+type Abandoner interface {
+	Abandon(ctx context.Context, delivery Delivery, reply Reply) error
 }
 
 // CredentialVerifier is implemented by platforms whose embedded web view

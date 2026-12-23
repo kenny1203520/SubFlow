@@ -94,6 +94,19 @@ func (s *ChatService) consumeToken(tx context.Context, id string) error {
 	return err
 }
 
+// PublicURL is the address of path under the configured application URL, or
+// empty when no public HTTPS origin is configured.
+func (s *ChatService) PublicURL(path string) string {
+	if s.ApplicationURL == nil {
+		return ""
+	}
+	origin, err := publicurl.Parse(s.ApplicationURL())
+	if err != nil {
+		return ""
+	}
+	return origin.String() + path
+}
+
 // link builds an application URL. Secrets go in the fragment, which browsers
 // do not send to servers or put in Referer headers.
 func (s *ChatService) link(path, fragment string) (string, error) {

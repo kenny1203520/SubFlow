@@ -31,13 +31,13 @@ describe('chat expense draft', () => {
     expect(draftError({ ...newDraft(context), title: 'x' }, context)).toBe('invalidRequest')
   })
 
-  it('leaves an equal split of everyone to the server for someone not yet a member', () => {
+  it('lets someone who is not yet a member pay and share as themselves', () => {
     const newcomer = { ...context, me: { memberId: '', name: 'Cy', linked: false } }
-    const draft = { ...newDraft(newcomer), title: 'x', amount: '9' }
-    const input = draftInput(draft, newcomer)
-    expect(input).not.toHaveProperty('splits')
-    expect(input.paidBy).toBeUndefined()
-    expect(draftInput({ ...draft, participants: { u1: true, u2: false } }, newcomer).splits).toEqual([{ userId: 'u1', amountMinor: 0 }])
+    const draft = { ...newDraft(newcomer), title: 'x', amount: '300' }
+    expect(draftInput(draft, newcomer)).toMatchObject({ paidBy: 'me', splitMode: 'equal', splits: [{ userId: 'me' }, { userId: 'u1' }, { userId: 'u2' }] })
+    const custom = { ...draft, splitMode: 'amount' as const, participants: { me: true, u1: true, u2: false }, values: { me: '100', u1: '200' } }
+    expect(draftError(custom, newcomer)).toBeNull()
+    expect(draftInput(custom, newcomer).splits).toEqual([{ userId: 'me', amountMinor: 10000 }, { userId: 'u1', amountMinor: 20000 }])
   })
 
   it('round-trips an existing expense and only sends a date the user changed', () => {

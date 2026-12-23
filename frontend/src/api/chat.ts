@@ -10,9 +10,17 @@ export interface ChatPlatform {
   settings: Record<string, string>
   secretsSet: Record<string, boolean>
   webhookPath: string
+  /** Empty until a public application URL is configured. */
+  webhookUrl: string
 }
 export interface ChatPlatformInput { enabled: boolean; secrets: Record<string, string>; settings: Record<string, string> }
 export interface ChatBinding { id: string; platform: string; groupId: string; pushEnabled: boolean; createdAt: string }
+
+/** Translation keys of a platform setting's label and help, from its snake_case name. */
+export function chatFieldKeys(field: string) {
+  const name = field.split('_').map(part => part.charAt(0).toUpperCase() + part.slice(1)).join('')
+  return { label: `chatField${name}`, help: `chatHelp${name}` }
+}
 
 const platformNames: Record<string, string> = { telegram: 'Telegram', discord: 'Discord', line: 'LINE' }
 export function chatPlatformName(id: string) { return platformNames[id] ?? id }

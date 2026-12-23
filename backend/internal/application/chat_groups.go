@@ -24,6 +24,42 @@ func (s *ChatService) Binding(ctx context.Context, platform, chatID string) (*do
 	return binding, err
 }
 
+// MigrateChat follows a chat whose platform gave it a new id: the binding and
+// what the chat recorded move to it. Only a verified platform event may ask.
+// A chat that is not bound is left alone, so repeating it changes nothing.
+func (s *ChatService) MigrateChat(ctx context.Context, platform, from, to string) error {
+	if from == "" || to == "" || from == to {
+		return domain.ErrInvalid
+	}
+	details := map[string]any{"platform": platform, "method": "migrated", "chat": s.Reference(platform, to)}
+	groupID := ""
+	err := s.Base.Stores.Transactions.Within(ctx, func(tx context.Context) error {
+		binding, err := s.Binding(tx, platform, from)
+		if err != nil || binding == nil {
+			return err
+		}
+		groupID = binding.GroupID
+		if taken, err := s.Binding(tx, platform, to); err != nil {
+			return err
+		} else if taken != nil {
+			return withReason("already_bound", domain.ErrConflict)
+		}
+		if err := s.Base.Stores.Chat.MoveChat(tx, platform, from, to); err != nil {
+			return err
+		}
+		return s.Base.audit(tx, "", groupID, AuditChatBound, chatResource, binding.ID, "success", encodeAuditSummary(details, nil))
+	})
+	if err == nil {
+		return nil
+	}
+	refused := s.fail(ctx, "", groupID, AuditChatBound, details, err)
+	if errors.Is(err, domain.ErrConflict) && !errors.Is(refused, domain.ErrAuditUnavailable) {
+		// Redelivering could not free the new id.
+		return nil
+	}
+	return refused
+}
+
 // ChatGroupRequest describes a group opened from a chat.
 type ChatGroupRequest struct {
 	Name     string

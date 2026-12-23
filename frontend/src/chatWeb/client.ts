@@ -5,6 +5,9 @@ import { ChatSessionStore, type ChatWebSession } from './session'
 
 export const CHAT_TOKEN_HEADER = 'X-SubFlow-Chat-Token'
 
+/** Stands for the user in a new expense: before their first one they have no member id. */
+export const SELF_MEMBER_ID = 'me'
+
 export interface ChatMember { id: string; name: string; placeholder: boolean }
 export interface ChatContext {
   group: { id: string; name: string; currency: Currency; timezone: string }

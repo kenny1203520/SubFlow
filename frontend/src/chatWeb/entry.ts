@@ -24,10 +24,18 @@ export interface CredentialProvider {
 
 const fragment = (hash: string) => new URLSearchParams(hash.replace(/^#/, ''))
 
-/** The fragment's values, plus those LINE's first redirect wraps in liff.state. */
+/** The query values a mini app link may carry. A linking code never travels in one. */
+const queryKeys = ['platform', 'binding', 'liffId']
+
+/** The fragment's values, the mini app's query values, and those LINE's first redirect wraps in liff.state. */
 function addressParams(hash: string, search: string) {
   const params = fragment(hash)
-  const state = new URLSearchParams(search).get('liff.state')
+  const query = new URLSearchParams(search)
+  for (const key of queryKeys) {
+    const value = query.get(key)
+    if (value && !params.has(key)) params.set(key, value)
+  }
+  const state = query.get('liff.state')
   if (state) {
     const [before = '', after = ''] = state.split('#')
     const query = before.includes('?') ? before.slice(before.indexOf('?') + 1) : ''

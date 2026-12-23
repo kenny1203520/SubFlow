@@ -90,3 +90,47 @@ func TestCSPAllowsProtectedBlobPreviewsWithoutRelaxingScripts(t *testing.T) {
 		t.Fatal("blob preview support must retain script, worker and object restrictions")
 	}
 }
+
+func headersOf(t *testing.T, target string) http.Header {
+	t.Helper()
+	e, response := event(http.MethodGet, target)
+	// PocketBase's own middleware sets this before the handler runs.
+	response.Header().Set("X-Frame-Options", "SAMEORIGIN")
+	if err := serve(e, e.Request.URL.Path); err != nil {
+		t.Fatal(err)
+	}
+	return response.Header()
+}
+
+func directive(headers http.Header, name string) string {
+	for _, value := range strings.Split(headers.Get("Content-Security-Policy"), ";") {
+		if rest, ok := strings.CutPrefix(strings.TrimSpace(value), name+" "); ok {
+			return rest
+		}
+	}
+	return ""
+}
+
+func TestOnlyTheChatPageMayBeEmbeddedAndReachLINE(t *testing.T) {
+	for _, target := range []string{"/chat-web", "/chat-web/", "/chat-web?binding=b1"} {
+		headers := headersOf(t, target)
+		if headers.Get("X-Frame-Options") != "" || directive(headers, "frame-ancestors") != "https://web.telegram.org" {
+			t.Errorf("%s: framing %q %q", target, headers.Get("X-Frame-Options"), directive(headers, "frame-ancestors"))
+		}
+		if !strings.Contains(directive(headers, "script-src"), "https://static.line-scdn.net") || !strings.Contains(directive(headers, "connect-src"), "https://api.line.me") {
+			t.Errorf("%s: LINE blocked: %s", target, headers.Get("Content-Security-Policy"))
+		}
+		if policy := headers.Get("Content-Security-Policy"); strings.Contains(policy, "unsafe-eval") || strings.Contains(directive(headers, "script-src"), "unsafe-inline") || directive(headers, "object-src") != "'none'" {
+			t.Errorf("%s: relaxed too far: %s", target, policy)
+		}
+	}
+	for _, target := range []string{"/", "/index.html", "/groups", "/invite/token", "/chat-website", "/chat-web/other", "/admin/chatbot"} {
+		headers := headersOf(t, target)
+		if headers.Get("X-Frame-Options") != "SAMEORIGIN" || directive(headers, "frame-ancestors") != "'self'" {
+			t.Errorf("%s: framing relaxed", target)
+		}
+		if strings.Contains(headers.Get("Content-Security-Policy"), "line-scdn") || strings.Contains(headers.Get("Content-Security-Policy"), "line.me") || strings.Contains(headers.Get("Content-Security-Policy"), "telegram") {
+			t.Errorf("%s: policy relaxed: %s", target, headers.Get("Content-Security-Policy"))
+		}
+	}
+}

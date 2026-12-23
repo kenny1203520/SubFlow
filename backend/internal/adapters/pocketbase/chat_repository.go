@@ -153,6 +153,22 @@ func (r *ChatRepo) DeleteBinding(ctx context.Context, id string) error {
 	return r.remove(ctx, CollectionChatBindings, "id={:id}", dbx.Params{"id": id})
 }
 
+func (r *ChatRepo) MoveChat(ctx context.Context, platform, from, to string) error {
+	for _, collection := range []string{CollectionChatBindings, CollectionChatParticipants, CollectionChatRecords} {
+		records, err := r.all(ctx, collection, "platform={:platform} && chat_id={:chat}", "", dbx.Params{"platform": platform, "chat": from})
+		if err != nil {
+			return err
+		}
+		for _, record := range records {
+			record.Set("chat_id", to)
+			if err := r.app(ctx).Save(record); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func accountFrom(record *core.Record) domain.ChatAccount {
 	return domain.ChatAccount{ID: record.Id, Platform: record.GetString("platform"), ExternalID: record.GetString("external_id"), UserID: record.GetString("user"), DisplayName: record.GetString("display_name"), CreatedAt: record.GetDateTime("created").Time()}
 }

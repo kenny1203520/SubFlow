@@ -20,6 +20,7 @@ const (
 	maxEventID        = 200
 	rateLimitCommands = 20
 	rateLimitWindow   = time.Minute
+	abandonTimeout    = 5 * time.Second
 )
 
 // Dispatcher takes a webhook request from a platform to its HTTP response:
@@ -81,6 +82,7 @@ func (d *Dispatcher) Handle(ctx context.Context, name string, inbound Inbound) (
 	for _, event := range delivery.Events {
 		reply, err := d.event(ctx, platform, settings, event)
 		if err != nil {
+			abandon(ctx, platform, delivery, event)
 			return Response{}, err
 		}
 		outcomes = append(outcomes, Outcome{Event: event, Reply: reply})
@@ -95,6 +97,21 @@ func (d *Dispatcher) Handle(ctx context.Context, name string, inbound Inbound) (
 	return response, nil
 }
 
+// abandon tells the sender the command did not run, on platforms already
+// showing that it is in progress.
+func abandon(ctx context.Context, platform Platform, delivery Delivery, event Event) {
+	abandoner, ok := platform.(Abandoner)
+	if !ok {
+		return
+	}
+	// The request may be what was cancelled.
+	ctx, cancel := context.WithTimeout(context.WithoutCancel(ctx), abandonTimeout)
+	defer cancel()
+	if err := abandoner.Abandon(ctx, delivery, Reply{Text: translate(language(event.Locale, LangZH), "failed")}); err != nil {
+		slog.ErrorContext(ctx, "chat failure reply could not be delivered", "platform", platform.Name())
+	}
+}
+
 func (d *Dispatcher) refuse(ctx context.Context, platform, reason string, cause error) error {
 	if err := d.facade.Audit(ctx, "", "", application.AuditChatWebhookRefused, "failure", map[string]any{"platform": platform, "reason": reason}); err != nil {
 		return errors.Join(domain.ErrAuditUnavailable, err, cause)
@@ -105,6 +122,14 @@ func (d *Dispatcher) refuse(ctx context.Context, platform, reason string, cause 
 // event answers one event. The error is for failures that a redelivery should
 // retry, which only happen before the event is claimed.
 func (d *Dispatcher) event(ctx context.Context, platform Platform, settings map[string]string, event Event) (Reply, error) {
+	if event.MovedTo != "" {
+		if event.ChatID == "" || len(event.ChatID) > maxEventID || len(event.MovedTo) > maxEventID {
+			return Reply{}, nil
+		}
+		// Moving twice changes nothing, so it needs no claim and a failure
+		// is left for the platform to redeliver.
+		return Reply{}, d.facade.MigrateChat(ctx, platform.Name(), event.ChatID, event.MovedTo)
+	}
 	identity := domain.ChatIdentity{Platform: platform.Name(), ExternalID: event.UserID, DisplayName: event.UserName}
 	if !event.Private {
 		// Before anything can drop the event, over-long or incomplete ones

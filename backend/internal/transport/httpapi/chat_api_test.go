@@ -96,7 +96,7 @@ func TestChatEndpoints(t *testing.T) {
 	c.call(http.MethodPut, platforms+"/fake", `{"enabled":true,"secrets":{"token":"x"}}`, outsiderAuth, http.StatusForbidden)
 	saved := c.call(http.MethodPut, platforms+"/fake", `{"enabled":true,"secrets":{"token":"`+chatSecret+`"}}`, auth, http.StatusOK)
 	listed := c.call(http.MethodGet, platforms, "", auth, http.StatusOK)
-	if strings.Contains(saved+listed, chatSecret) || !strings.Contains(listed, `"secretsSet":{"token":true}`) || !strings.Contains(listed, `"webhookPath":"/api/subflow/v1/chat/webhooks/fake"`) {
+	if strings.Contains(saved+listed, chatSecret) || !strings.Contains(listed, `"secretsSet":{"token":true}`) || !strings.Contains(listed, `"webhookPath":"/api/subflow/v1/chat/webhooks/fake"`) || !strings.Contains(listed, `"webhookUrl":"https://subflow.example/api/subflow/v1/chat/webhooks/fake"`) {
 		t.Fatalf("platform responses: %s / %s", saved, listed)
 	}
 
