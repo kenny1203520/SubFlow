@@ -651,6 +651,7 @@ func (r *Repository) RetryNotificationEmail(ctx context.Context, id string, now 
 func writeNotificationEmailJob(record *core.Record, value *domain.NotificationEmailJob) *core.Record {
 	record.Set("notification", value.NotificationID)
 	record.Set("user", value.UserID)
+	record.Set("recipient_email", value.RecipientEmail)
 	record.Set("status", value.Status)
 	record.Set("attempts", value.Attempts)
 	if value.NextAttemptAt != nil {
@@ -663,7 +664,7 @@ func writeNotificationEmailJob(record *core.Record, value *domain.NotificationEm
 }
 
 func notificationEmailJobFrom(record *core.Record) *domain.NotificationEmailJob {
-	value := &domain.NotificationEmailJob{ID: record.Id, NotificationID: record.GetString("notification"), UserID: record.GetString("user"), Status: record.GetString("status"), Attempts: record.GetInt("attempts"), LastError: record.GetString("last_error")}
+	value := &domain.NotificationEmailJob{ID: record.Id, NotificationID: record.GetString("notification"), UserID: record.GetString("user"), RecipientEmail: record.GetString("recipient_email"), Status: record.GetString("status"), Attempts: record.GetInt("attempts"), LastError: record.GetString("last_error")}
 	if next := record.GetDateTime("next_attempt_at").Time(); !next.IsZero() {
 		value.NextAttemptAt = &next
 	}
@@ -924,15 +925,8 @@ func (r *Repository) ReassignSubscriptionUser(ctx context.Context, groupID, from
 		}
 		var splits []*domain.ExpenseSplit
 		if err = json.Unmarshal([]byte(rec.GetString("splits")), &splits); err == nil {
-			splitsChanged := false
-			for i := range splits {
-				if splits[i].UserID == fromUserID {
-					splits[i].UserID = toUserID
-					splitsChanged = true
-				}
-			}
-			if splitsChanged {
-				rec.Set("splits", splits)
+			if merged, splitsChanged := domain.MergeSplitUser(splits, fromUserID, toUserID); splitsChanged {
+				rec.Set("splits", merged)
 				changed = true
 			}
 		}
@@ -951,17 +945,36 @@ func (r *Repository) ReassignSubscriptionUser(ctx context.Context, groupID, from
 				revisions[i].PaidBy = toUserID
 				revChanged = true
 			}
-			for j := range revisions[i].Splits {
-				if revisions[i].Splits[j].UserID == fromUserID {
-					revisions[i].Splits[j].UserID = toUserID
-					revChanged = true
-				}
+			if merged, splitsChanged := domain.MergeSplitUser(revisions[i].Splits, fromUserID, toUserID); splitsChanged {
+				revisions[i].Splits = merged
+				revChanged = true
 			}
 			if revChanged {
 				if err = r.UpdateSubscriptionRevision(ctx, &revisions[i]); err != nil {
 					return err
 				}
 			}
+		}
+	}
+	return nil
+}
+
+// fitSplitShares rewrites the weights of one record's split rows after a merge
+// pushed one past the limit.
+func fitSplitShares(app core.App, collection, parent, parentID string) error {
+	records, err := app.FindRecordsByFilter(collection, parent+"={:id}", "", 0, 0, dbx.Params{"id": parentID})
+	if err != nil {
+		return mapError(err)
+	}
+	splits := make([]*domain.BaseSplit, len(records))
+	for i, record := range records {
+		splits[i] = &domain.BaseSplit{Shares: record.GetInt("shares")}
+	}
+	domain.FitShares(splits)
+	for i, record := range records {
+		record.Set("shares", splits[i].Shares)
+		if err = app.Save(record); err != nil {
+			return err
 		}
 	}
 	return nil
@@ -1051,6 +1064,7 @@ func (r *Repository) ReplaceExpenseSplits(ctx context.Context, expenseID string,
 		record.Set("amount_minor", values[i].AmountMinor)
 		record.Set("base_amount_minor", values[i].BaseAmountMinor)
 		record.Set("percentage_bp", values[i].PercentageBasisPoints)
+		record.Set("shares", values[i].Shares)
 		if err = r.app(ctx).Save(record); err != nil {
 			return err
 		}
@@ -1067,7 +1081,7 @@ func (r *Repository) ListExpenseSplits(ctx context.Context, expenseID string) ([
 	}
 	result := make([]*domain.ExpenseSplit, len(records))
 	for i, record := range records {
-		result[i] = &domain.ExpenseSplit{BaseSplit: domain.BaseSplit{ID: record.Id, UserID: record.GetString("user"), AmountMinor: int64(record.GetFloat("amount_minor")), BaseAmountMinor: int64(record.GetFloat("base_amount_minor")), PercentageBasisPoints: int(record.GetFloat("percentage_bp"))}, ExpenseID: expenseID}
+		result[i] = &domain.ExpenseSplit{BaseSplit: domain.BaseSplit{ID: record.Id, UserID: record.GetString("user"), AmountMinor: int64(record.GetFloat("amount_minor")), BaseAmountMinor: int64(record.GetFloat("base_amount_minor")), PercentageBasisPoints: int(record.GetFloat("percentage_bp")), Shares: int(record.GetFloat("shares"))}, ExpenseID: expenseID}
 	}
 	return result, nil
 }
@@ -1101,11 +1115,17 @@ func (r *Repository) ReassignExpenseUser(ctx context.Context, groupID, fromUserI
 			existing.Set("amount_minor", existing.GetFloat("amount_minor")+rec.GetFloat("amount_minor"))
 			existing.Set("base_amount_minor", existing.GetFloat("base_amount_minor")+rec.GetFloat("base_amount_minor"))
 			existing.Set("percentage_bp", existing.GetFloat("percentage_bp")+rec.GetFloat("percentage_bp"))
+			existing.Set("shares", existing.GetFloat("shares")+rec.GetFloat("shares"))
 			if err = app.Save(existing); err != nil {
 				return err
 			}
 			if err = app.Delete(rec); err != nil {
 				return err
+			}
+			if existing.GetInt("shares") > domain.MaxSplitShares {
+				if err = fitSplitShares(app, CollectionExpenseSplits, "expense", expenseID); err != nil {
+					return err
+				}
 			}
 			continue
 		}
@@ -1714,7 +1734,7 @@ func settingsFrom(record *core.Record) domain.SystemSettings {
 	if provider != "" && (record.GetString("captcha_providers") == "" || record.GetString("captcha_providers") == "null") {
 		enabled = true
 	}
-	return domain.SystemSettings{Initialized: record.GetBool("initialized"), DefaultTimezone: record.GetString("default_timezone"), DefaultCurrency: domain.Currency(record.GetString("default_currency")), AllowRegistration: password, AllowPasswordRegistration: password, AllowOIDCRegistration: oidc, CaptchaProvider: provider, CaptchaEnabled: enabled, CaptchaProviders: profiles, CaptchaSiteKey: selected.SiteKey, CaptchaChallengeURL: selected.ChallengeURL, CaptchaVerifyURL: selected.VerifyURL, CaptchaConfigured: selected.Configured, CaptchaFlows: captchaFlowsFrom(record, provider), CaptchaSecretCiphertext: selected.Secret, AttachmentDefaultMaxSize: int64(record.GetFloat("attachment_default_max_size")), AttachmentDefaultMaxCount: record.GetInt("attachment_default_max_count"), AttachmentLimitMaxSize: int64(record.GetFloat("attachment_limit_max_size")), AttachmentLimitMaxCount: record.GetInt("attachment_limit_max_count"), SetupTokenHash: record.GetString("setup_secret_hash"), SetupTokenIssued: record.GetBool("setup_token_issued")}
+	return domain.SystemSettings{Initialized: record.GetBool("initialized"), DefaultTimezone: record.GetString("default_timezone"), DefaultCurrency: domain.Currency(record.GetString("default_currency")), AllowRegistration: password, AllowPasswordRegistration: password, AllowPasswordReset: record.GetBool("allow_password_reset"), AllowOIDCRegistration: oidc, CaptchaProvider: provider, CaptchaEnabled: enabled, CaptchaProviders: profiles, CaptchaSiteKey: selected.SiteKey, CaptchaChallengeURL: selected.ChallengeURL, CaptchaVerifyURL: selected.VerifyURL, CaptchaConfigured: selected.Configured, CaptchaFlows: captchaFlowsFrom(record, provider), CaptchaSecretCiphertext: selected.Secret, AttachmentDefaultMaxSize: int64(record.GetFloat("attachment_default_max_size")), AttachmentDefaultMaxCount: record.GetInt("attachment_default_max_count"), AttachmentLimitMaxSize: int64(record.GetFloat("attachment_limit_max_size")), AttachmentLimitMaxCount: record.GetInt("attachment_limit_max_count"), SetupTokenHash: record.GetString("setup_secret_hash"), SetupTokenIssued: record.GetBool("setup_token_issued")}
 }
 
 // captchaFlowsFrom reads the per-flow captcha configuration, falling back to
@@ -1820,6 +1840,7 @@ func (r *Repository) SaveSystemSettings(ctx context.Context, value domain.System
 	record.Set("default_currency", value.DefaultCurrency)
 	record.Set("allow_registration", value.AllowPasswordRegistration)
 	record.Set("allow_password_registration", value.AllowPasswordRegistration)
+	record.Set("allow_password_reset", value.AllowPasswordReset)
 	record.Set("allow_oidc_registration", value.AllowOIDCRegistration)
 	record.Set("attachment_default_max_size", value.AttachmentDefaultMaxSize)
 	record.Set("attachment_default_max_count", value.AttachmentDefaultMaxCount)
@@ -2286,7 +2307,7 @@ func settlementReviewFrom(r *core.Record) (*domain.SettlementReview, error) {
 	return v, nil
 }
 func userFrom(r *core.Record) *domain.User {
-	return &domain.User{ID: r.Id, Email: r.Email(), Name: r.GetString("name"), Avatar: r.GetString("avatar"), Timezone: r.GetString("timezone"), DefaultCurrency: domain.Currency(r.GetString("default_currency")), SystemRoleID: r.GetString("system_role"), Placeholder: r.GetBool("placeholder"), LinkedUserID: r.GetString("linked_user_id")}
+	return &domain.User{ID: r.Id, Email: r.Email(), Name: r.GetString("name"), Avatar: r.GetString("avatar"), Timezone: r.GetString("timezone"), DefaultCurrency: domain.Currency(r.GetString("default_currency")), SystemRoleID: r.GetString("system_role"), Locale: r.GetString("locale"), Placeholder: r.GetBool("placeholder"), LinkedUserID: r.GetString("linked_user_id")}
 }
 
 func writeCategory(r *core.Record, v *domain.Category) {

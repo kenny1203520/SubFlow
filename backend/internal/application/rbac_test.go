@@ -378,7 +378,7 @@ func TestRecoverSystemAdminOnlyWorksOnce(t *testing.T) {
 	if err := f.stores.Settings.Save(ctx, domain.SystemSettings{Initialized: true, SiteName: "Test", DefaultCurrency: domain.CurrencyTWD}); err != nil {
 		t.Fatal(err)
 	}
-	if err := f.service.RecoverSystemAdmin(ctx, f.owner); err != nil {
+	if err := f.service.RecoverSystemAdmin(ctx, "superuser-test", f.owner); err != nil {
 		t.Fatalf("expected the first recovery to succeed: %v", err)
 	}
 	permissions, err := f.service.SystemPermissions(ctx, f.owner)
@@ -388,7 +388,7 @@ func TestRecoverSystemAdminOnlyWorksOnce(t *testing.T) {
 	if !contains(permissions, "system.roles.manage") {
 		t.Fatalf("expected the recovered admin to hold system.roles.manage, got %#v", permissions)
 	}
-	if err = f.service.RecoverSystemAdmin(ctx, f.member); !errors.Is(err, domain.ErrConflict) {
+	if err = f.service.RecoverSystemAdmin(ctx, "superuser-test", f.member); !errors.Is(err, domain.ErrConflict) {
 		t.Fatalf("expected ErrConflict once an admin already exists, got %v", err)
 	}
 }

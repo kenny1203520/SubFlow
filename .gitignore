@@ -1,4 +1,7 @@
-.env
+**/.env
+**/.env.*
+!/.env.example
+!/.env.development.example
 frontend/node_modules/
 frontend/dist/
 frontend/test-results/
@@ -10,3 +13,8 @@ backend/subflow.exe
 *.log
 .release/
 .codeql/
+.claude/
+.claude-*/
+.codex-*/
+codeql-repo/
+.test-tmp/

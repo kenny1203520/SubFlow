@@ -1,7 +1,7 @@
-﻿import { computed, ref } from 'vue'
+﻿import { computed, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import { pb } from '../pocketbase'
-import { useI18n } from '../i18n'
+import { useI18n, type Locale } from '../i18n'
 import { ApiClient, ApiError } from '../api/client'
 import type { SystemAccess } from '../api/types'
 import { useToastStore } from './toast'
@@ -9,13 +9,18 @@ import { isMaintenanceBlocked } from '../runtime/maintenance'
 
 export class ProviderLinkedElsewhereError extends Error {}
 
+export type OAuthProviderInfo = { name: string; displayName?: string; logo?: string }
+
 export const useAuthStore = defineStore('auth', () => {
-  const { tr } = useI18n()
+  const { tr, locale } = useI18n()
   const record = ref(pb.authStore.record)
   const authToken = ref(pb.authStore.token)
   const authValid = ref(pb.authStore.isValid)
   const ready = ref(false)
   const permissions = ref<string[]>([])
+  // True when the last access check got no definite answer (network or server
+  // failure), as opposed to the server denying access.
+  const accessCheckFailed = ref(false)
   const signingOut = ref(false)
   const authenticated = computed(() => authValid.value && !!authToken.value && !!record.value)
   const token = computed(() => authToken.value)
@@ -35,7 +40,11 @@ export const useAuthStore = defineStore('auth', () => {
     try {
       const api = new ApiClient(() => pb.authStore.token, logout)
       permissions.value = (await api.get<SystemAccess>('/system/access')).data.permissions || []
-    } catch { permissions.value=[] }
+      accessCheckFailed.value = false
+    } catch (reason) {
+      permissions.value=[]
+      accessCheckFailed.value = !(reason instanceof ApiError && (reason.status === 401 || reason.status === 403))
+    }
   }
 
   async function initialize() {
@@ -53,6 +62,7 @@ export const useAuthStore = defineStore('auth', () => {
     authValid.value = pb.authStore.isValid
     record.value = pb.authStore.record
     await refreshAccess()
+    void syncLocale()
     ready.value = true
   }
 
@@ -78,7 +88,36 @@ export const useAuthStore = defineStore('auth', () => {
   }
   async function requestOTP(email: string, captchaToken = '') {
     assertRuntimeReady()
-    return pb.collection('users').requestOTP(email, { headers: captchaToken ? { 'X-SubFlow-Captcha': captchaToken } : {} })
+    return pb.send<{ otpId: string }>('/api/collections/users/request-otp', {
+      method: 'POST',
+      headers: captchaToken ? { 'X-SubFlow-Captcha': captchaToken } : {},
+      body: { email },
+    })
+  }
+  async function requestMFAOTP(mfaId: string, captchaToken = '') {
+    assertRuntimeReady()
+    return pb.send<{ otpId: string }>('/api/collections/users/request-otp', {
+      method: 'POST',
+      headers: captchaToken ? { 'X-SubFlow-Captcha': captchaToken } : {},
+      body: { mfaId },
+    })
+  }
+  async function confirmPasswordReset(token: string, password: string, passwordConfirm: string) {
+    assertRuntimeReady()
+    await pb.collection('users').confirmPasswordReset(token, password, passwordConfirm)
+    logout()
+    ready.value = true
+  }
+  async function requestEmailChange(newEmail: string) {
+    assertRuntimeReady()
+    if (!record.value) throw new Error(tr('notSignedIn'))
+    await pb.collection('users').requestEmailChange(newEmail)
+  }
+  async function confirmEmailChange(token: string, password: string) {
+    assertRuntimeReady()
+    await pb.collection('users').confirmEmailChange(token, password)
+    logout()
+    ready.value = true
   }
   async function loginOTP(otpId: string, password: string, mfaId = '') {
     assertRuntimeReady()
@@ -87,12 +126,22 @@ export const useAuthStore = defineStore('auth', () => {
     await refreshAccess(); ready.value = true
   }
 
-  async function updateProfile(input: { name: string; timezone: string; default_currency?: string }) {
+  async function updateProfile(input: { name?: string; timezone?: string; default_currency?: string; locale?: Locale }) {
     assertRuntimeReady()
     if (!record.value) throw new Error(tr('notSignedIn'))
     record.value = await pb.collection('users').update(record.value.id, input)
   }
-  async function oauthProviders() { assertRuntimeReady(); const methods=await pb.collection('users').listAuthMethods(); return methods.oauth2?.providers||[] }
+  // The profile locale picks the language of invitation and notification
+  // emails, so it follows the interface language. A failed sync is retried on
+  // the next sign-in or language change; it never blocks the UI.
+  let pendingLocale: Locale | undefined
+  async function syncLocale(next: Locale = locale.value) {
+    if (!authValid.value || !record.value || record.value.locale === next || pendingLocale === next || isMaintenanceBlocked()) return false
+    pendingLocale = next
+    try { await updateProfile({ locale: next }); return true } catch { return false } finally { if (pendingLocale === next) pendingLocale = undefined }
+  }
+  watch(() => authValid.value ? record.value?.id : undefined, id => { if (id) void syncLocale() })
+  async function oauthProviders() { assertRuntimeReady(); const methods=await pb.collection('users').listAuthMethods(); return (methods.oauth2?.providers||[]) as OAuthProviderInfo[] }
   async function loginOAuth(provider:string) { assertRuntimeReady(); await pb.collection('users').authWithOAuth2({provider,createData:{timezone:Intl.DateTimeFormat().resolvedOptions().timeZone,default_currency:'TWD'}}); await refreshAccess() }
   // Calling authWithOAuth2 while already authenticated makes PocketBase link
   // the provider to the CURRENT record instead of matching/creating by
@@ -136,5 +185,5 @@ export const useAuthStore = defineStore('auth', () => {
       return false
     } finally { signingOut.value = false }
   }
-  return { record, ready, authenticated, token, name, permissions, canAdminister, initialize, login, register, requestPasswordReset, requestOTP, loginOTP, updateProfile, oauthProviders, loginOAuth, linkOAuth, listLinkedProviders, unlinkProvider, refreshAccess, logout, signOut, signingOut }
+  return { record, ready, authenticated, token, name, permissions, accessCheckFailed, canAdminister, initialize, login, register, requestPasswordReset, requestOTP, requestMFAOTP, confirmPasswordReset, requestEmailChange, confirmEmailChange, loginOTP, updateProfile, syncLocale, oauthProviders, loginOAuth, linkOAuth, listLinkedProviders, unlinkProvider, refreshAccess, logout, signOut, signingOut }
 })

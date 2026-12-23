@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { RouterLink } from 'vue-router'
 import { useAuthStore } from '../stores/auth'
-import { useI18n } from '../i18n'
+import { useI18n, type TranslationKey } from '../i18n'
 import { usePwaInstall } from '../pwaInstall'
 
 const auth = useAuthStore()
 const { tr } = useI18n()
 const { canInstall, installing, install } = usePwaInstall()
 async function installApp() { try { await install() } catch { /* browser shows its own failure UI */ } }
-const links = [
+const links: { to:string; title:TranslationKey; detail:TranslationKey; icon:string }[] = [
   { to:'/notifications', title:'notificationCenter', detail:'moreNotificationsDesc', icon:'N' },
   { to:'/personal/share', title:'share', detail:'moreShareDesc', icon:'S' },
   { to:'/profile', title:'accountSettings', detail:'moreProfileDesc', icon:'P' },

@@ -31,8 +31,7 @@ func (s *Service) ListContacts(ctx context.Context, userID string, request ports
 func (s *Service) CreateContact(ctx context.Context, userID string, input ContactInput) (*domain.Contact, error) {
 	value, err := normalizeContactInput(input)
 	if err != nil {
-		_ = s.audit(ctx, userID, "", "contact.created", "contact", "", "failure", encodeAuditSummary(map[string]any{"reason": "invalid_input"}, nil))
-		return nil, err
+		return nil, s.auditedFailure(ctx, userID, "", "contact.created", "contact", "", "invalid_input", err)
 	}
 	value.OwnerID = userID
 	err = s.Stores.Transactions.Within(ctx, func(tx context.Context) error {
@@ -42,24 +41,22 @@ func (s *Service) CreateContact(ctx context.Context, userID string, input Contac
 		return s.audit(tx, userID, "", "contact.created", "contact", value.ID, "success", encodeAuditSummary(map[string]any{"name": value.Name}, nil))
 	})
 	if err != nil {
-		_ = s.audit(ctx, userID, "", "contact.created", "contact", "", "failure", encodeAuditSummary(map[string]any{"reason": "write_failed"}, nil))
-		return nil, err
+		return nil, s.auditedFailure(ctx, userID, "", "contact.created", "contact", "", "write_failed", err)
 	}
 	return &value, nil
 }
 
 func (s *Service) UpdateContact(ctx context.Context, userID, id string, input ContactInput) (*domain.Contact, error) {
 	current, err := s.Stores.Contacts.Get(ctx, id)
-	if err != nil {
-		return nil, err
+	if err == nil && current.OwnerID != userID {
+		err = domain.ErrForbidden
 	}
-	if current.OwnerID != userID {
-		return nil, domain.ErrForbidden
+	if err != nil {
+		return nil, s.auditedFailure(ctx, userID, "", "contact.updated", "contact", id, failureReason(err), err)
 	}
 	value, err := normalizeContactInput(input)
 	if err != nil {
-		_ = s.audit(ctx, userID, "", "contact.updated", "contact", id, "failure", encodeAuditSummary(map[string]any{"reason": "invalid_input"}, nil))
-		return nil, err
+		return nil, s.auditedFailure(ctx, userID, "", "contact.updated", "contact", id, "invalid_input", err)
 	}
 	value.ID, value.OwnerID, value.CreatedAt = current.ID, current.OwnerID, current.CreatedAt
 	err = s.Stores.Transactions.Within(ctx, func(tx context.Context) error {
@@ -69,19 +66,18 @@ func (s *Service) UpdateContact(ctx context.Context, userID, id string, input Co
 		return s.audit(tx, userID, "", "contact.updated", "contact", value.ID, "success", encodeAuditSummary(map[string]any{"name": value.Name}, nil))
 	})
 	if err != nil {
-		_ = s.audit(ctx, userID, "", "contact.updated", "contact", id, "failure", encodeAuditSummary(map[string]any{"reason": "write_failed"}, nil))
-		return nil, err
+		return nil, s.auditedFailure(ctx, userID, "", "contact.updated", "contact", id, "write_failed", err)
 	}
 	return &value, nil
 }
 
 func (s *Service) DeleteContact(ctx context.Context, userID, id string) error {
 	current, err := s.Stores.Contacts.Get(ctx, id)
-	if err != nil {
-		return err
+	if err == nil && current.OwnerID != userID {
+		err = domain.ErrForbidden
 	}
-	if current.OwnerID != userID {
-		return domain.ErrForbidden
+	if err != nil {
+		return s.auditedFailure(ctx, userID, "", "contact.deleted", "contact", id, failureReason(err), err)
 	}
 	err = s.Stores.Transactions.Within(ctx, func(tx context.Context) error {
 		if deleteErr := s.Stores.Contacts.Delete(tx, id); deleteErr != nil {
@@ -90,7 +86,7 @@ func (s *Service) DeleteContact(ctx context.Context, userID, id string) error {
 		return s.audit(tx, userID, "", "contact.deleted", "contact", id, "success")
 	})
 	if err != nil {
-		_ = s.audit(ctx, userID, "", "contact.deleted", "contact", id, "failure", encodeAuditSummary(map[string]any{"reason": "write_failed"}, nil))
+		return s.auditedFailure(ctx, userID, "", "contact.deleted", "contact", id, "write_failed", err)
 	}
-	return err
+	return nil
 }

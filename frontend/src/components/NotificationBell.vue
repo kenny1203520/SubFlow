@@ -7,14 +7,14 @@ import { useWorkspaceStore } from '../stores/workspace'
 import { useNotificationsStore } from '../stores/notifications'
 import NotificationItem from './notifications/NotificationItem.vue'
 
-const workspace=useWorkspaceStore(),notifications=useNotificationsStore(),router=useRouter(),{tr,formatDate}=useI18n()
+const workspace=useWorkspaceStore(),notifications=useNotificationsStore(),router=useRouter(),{tr,trMaybe,formatDate}=useI18n()
 const open=ref(false)
 const invitationFor=(id:string)=>workspace.pendingInvitations?.find(item=>item.id===id)
 async function accept(id:string){const groupId=invitationFor(id)?.groupId;await workspace.acceptPendingInvitation(id);await workspace.loadInvitationInbox();await notifications.refresh();open.value=false;if(groupId)await router.push(`/groups/${groupId}/overview`)}
 async function decline(id:string){await workspace.declinePendingInvitation(id);await workspace.loadInvitationInbox();await notifications.refresh()}
 async function opened(){notifications.filter='all';notifications.category='';if(await notifications.load(1))await notifications.markVisibleViewed()}
-function notificationTitle(note:{type:string;outcome?:string}){if(note.outcome==='accepted')return tr('notificationAccepted');if(note.outcome==='declined')return tr('notificationDeclined');if(note.outcome==='revoked')return tr('notificationRevoked');if(note.outcome==='expired')return tr('notificationExpired');return note.type==='group_invitation'?tr('pendingInvitations'):tr(note.type)}
-function categoryLabel(category:string){return tr(`notification${category[0].toUpperCase()}${category.slice(1)}`)}
+function notificationTitle(note:{type:string;outcome?:string}){if(note.outcome==='accepted')return tr('notificationAccepted');if(note.outcome==='declined')return tr('notificationDeclined');if(note.outcome==='revoked')return tr('notificationRevoked');if(note.outcome==='expired')return tr('notificationExpired');return note.type==='group_invitation'?tr('pendingInvitations'):trMaybe(note.type)}
+function categoryLabel(category:string){return trMaybe(`notification${category[0].toUpperCase()}${category.slice(1)}`)}
 function statusLabel(status:string){return status==='pending'?tr('notificationPending'):status==='invalid'?tr('notificationExpired'):tr('notificationResolved')}
 function sourcePath(type:string,groupId?:string){if(type==='subscription_post_failed'||type==='recurring_income_post_failed')return groupId?`/groups/${groupId}/${type==='subscription_post_failed'?'subscriptions':'incomes'}`:`/personal/${type==='subscription_post_failed'?'subscriptions':'incomes'}`;if(!groupId)return '';if(type==='ownership_transfer')return `/groups/${groupId}/settings`;if(type==='member_transfer')return `/groups/${groupId}/members`;return ''}
 onMounted(()=>{void notifications.refreshSummary();void notifications.loadPreferences()})

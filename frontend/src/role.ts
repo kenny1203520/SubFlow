@@ -1,6 +1,7 @@
 import type { AccessRole } from './api/types'
+import type { TranslationKey } from './i18n'
 
-type Translate = (key: string, values?: Record<string, string | number>) => string
+type Translate = (key: TranslationKey, values?: Record<string, string | number>) => string
 
 /** Keeps protected role keys stable while presenting them in the active language. */
 export function roleLabel(role: Pick<AccessRole, 'key'|'name'> | undefined, tr: Translate) {

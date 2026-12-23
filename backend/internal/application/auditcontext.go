@@ -16,6 +16,9 @@ type auditRequestMetaKey struct{}
 type AuditRequestMeta struct {
 	IP        string
 	UserAgent string
+	// Anonymous marks a request that carried no authenticated identity.
+	// Its actor-less audit rows are subject to the anonymous flood limit.
+	Anonymous bool
 }
 
 // WithAuditRequestMeta returns a context carrying meta for audit() to read.

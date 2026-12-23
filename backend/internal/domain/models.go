@@ -27,6 +27,7 @@ type NotificationEmailJob struct {
 	ID             string     `json:"id"`
 	NotificationID string     `json:"notificationId"`
 	UserID         string     `json:"userId"`
+	RecipientEmail string     `json:"-"`
 	Status         string     `json:"status"`
 	Attempts       int        `json:"attempts"`
 	NextAttemptAt  *time.Time `json:"nextAttemptAt,omitempty"`
@@ -92,6 +93,7 @@ const (
 	SplitEqual      SplitMode = "equal"
 	SplitAmount     SplitMode = "amount"
 	SplitPercentage SplitMode = "percentage"
+	SplitShares     SplitMode = "shares"
 )
 
 type RateMode string
@@ -142,6 +144,8 @@ type User struct {
 	Timezone        string   `json:"timezone"`
 	DefaultCurrency Currency `json:"defaultCurrency"`
 	SystemRoleID    string   `json:"systemRoleId,omitempty"`
+	// Locale is the stored email-language preference; empty means none.
+	Locale string `json:"locale,omitempty"`
 	// Placeholder marks a login-incapable stand-in identity created for a
 	// group member who hasn't joined yet (see Service.CreateTempMember).
 	Placeholder bool `json:"placeholder,omitempty"`
@@ -236,6 +240,7 @@ type SystemSettings struct {
 	DefaultCurrency           Currency                           `json:"defaultCurrency"`
 	AllowRegistration         bool                               `json:"allowRegistration"` // legacy response compatibility
 	AllowPasswordRegistration bool                               `json:"allowPasswordRegistration"`
+	AllowPasswordReset        bool                               `json:"allowPasswordReset"`
 	AllowOIDCRegistration     bool                               `json:"allowOidcRegistration"`
 	CaptchaProvider           string                             `json:"captchaProvider,omitempty"`
 	CaptchaEnabled            bool                               `json:"captchaEnabled"`
@@ -725,6 +730,7 @@ type BaseSplit struct {
 	AmountMinor           int64  `json:"amountMinor"`
 	BaseAmountMinor       int64  `json:"baseAmountMinor"`
 	PercentageBasisPoints int    `json:"percentageBasisPoints,omitempty"`
+	Shares                int    `json:"shares,omitempty"`
 }
 
 type ExpenseSplit struct {

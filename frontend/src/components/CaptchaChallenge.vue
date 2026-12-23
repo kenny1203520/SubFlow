@@ -70,4 +70,4 @@ watch(()=>[props.flow,props.trigger,props.mode],sync)
 watch(()=>[setup.status.captchaProvider,setup.status.captchaSiteKey,setup.status.captchaChallengeUrl],sync)
 onBeforeUnmount(clearWidget)
 </script>
-<template><div v-if="provider" class="captcha-challenge"><div ref="host"/><p v-if="error" class="form-error">{{error}}</p></div></template>
+<template><div v-if="provider" class="captcha-challenge"><div ref="host"/><p v-if="error" class="form-error" role="alert">{{error}}</p></div></template>

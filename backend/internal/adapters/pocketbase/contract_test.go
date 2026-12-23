@@ -56,6 +56,33 @@ func TestEnsureSchemaWithSetupURLReturnsOneTimeLink(t *testing.T) {
 	}
 }
 
+func TestIssueSetupLinkRotatesUntilInitialized(t *testing.T) {
+	app, err := tests.NewTestApp()
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer app.Cleanup()
+	first, err := EnsureSchemaWithSetupURL(app, "https://localhost:5173")
+	if err != nil || first == "" {
+		t.Fatalf("first link = %q, %v", first, err)
+	}
+	second, err := IssueSetupLink(app, "https://localhost:5173/")
+	if err != nil || !strings.HasPrefix(second, "https://localhost:5173/setup?token=") || second == first {
+		t.Fatalf("restart must issue a new link, got %q, %v", second, err)
+	}
+	settings, err := app.FindFirstRecordByFilter(CollectionSystemSettings, "key='primary'", nil)
+	if err != nil || settings.GetString("setup_secret_hash") != setupTokenHash(strings.TrimPrefix(second, "https://localhost:5173/setup?token=")) {
+		t.Fatalf("the new token hash must replace the old one: %v", err)
+	}
+	settings.Set("initialized", true)
+	if err := app.Save(settings); err != nil {
+		t.Fatal(err)
+	}
+	if third, err := IssueSetupLink(app, "https://localhost:5173"); err != nil || third != "" {
+		t.Fatalf("initialized system must not issue a link, got %q, %v", third, err)
+	}
+}
+
 func TestMergePermissionsBackfillsMissingEntries(t *testing.T) {
 	merged, changed := mergePermissions([]string{"group.view", "ledger.expenses.write"}, []string{"group.view", "ledger.expenses.write", "ledger.records.historical_write"})
 	if !changed {

@@ -28,7 +28,7 @@ describe('AttachmentDraftField', () => {
     expect(wrapper.findAll('.attachment-draft-list li')).toHaveLength(3)
     expect(wrapper.text()).toContain('3 files selected')
     expect(wrapper.text()).toContain('same.pdf')
-    expect(wrapper.text()).toContain('0.00 MB')
+    expect(wrapper.text()).toContain('0 kB')
     await wrapper.get('button[aria-label="Remove other.pdf from pending uploads"]').trigger('click')
     await flushPromises()
     expect(wrapper.findAll('.attachment-draft-list li')).toHaveLength(2)

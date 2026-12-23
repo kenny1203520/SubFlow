@@ -1,6 +1,7 @@
 import { computed, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { ApiClient, ApiError } from '../api/client'
+import { localizeError } from '../api/errorMessage'
 import type { Meta, Notification, NotificationPreferences, NotificationSummary } from '../api/types'
 import { useI18n } from '../i18n'
 import { useAuthStore } from './auth'
@@ -13,7 +14,7 @@ export const useNotificationsStore = defineStore('notifications', () => {
   const auth = useAuthStore()
   const toast = useToastStore()
   const api = new ApiClient(() => auth.token, () => auth.logout())
-  const { tr } = useI18n()
+  const { tr, trMaybe } = useI18n()
   const items = ref<Notification[]>([])
   const summary = ref<NotificationSummary>({ unread:0, pending:0, unseen:0 })
   const preferences = ref<NotificationPreferences>({ tasksToast:true, tasksEmail:true, exceptionsToast:true, exceptionsEmail:true, securityToast:true, securityEmail:true })
@@ -29,8 +30,8 @@ export const useNotificationsStore = defineStore('notifications', () => {
   const announced = new Set<string>()
 
   function errorText(reason: unknown) {
-    if (reason instanceof ApiError) return [reason.message, reason.code, reason.requestId].filter(Boolean).join(' · ')
-    return reason instanceof Error ? reason.message : tr('requestFailed')
+    const text = localizeError(reason, tr)
+    return reason instanceof ApiError && reason.requestId ? `${text} · ${tr('requestId')}: ${reason.requestId}` : text
   }
 
   function reportActionError(reason: unknown) {
@@ -69,7 +70,7 @@ export const useNotificationsStore = defineStore('notifications', () => {
       await refreshSummary()
       return true
     } catch (reason) {
-      error.value = errorText(reason)
+      error.value = localizeError(reason, tr)
       requestId.value = reason instanceof ApiError ? reason.requestId || '' : ''
       return false
     } finally { busy.value = false }
@@ -144,7 +145,7 @@ export const useNotificationsStore = defineStore('notifications', () => {
       const item = response.data.find(value => value.id === event.resourceId)
       if (item) {
         const enabled = item.category === 'task' ? preferences.value.tasksToast : item.category === 'exception' ? preferences.value.exceptionsToast : preferences.value.securityToast
-        if (enabled) toast.push(item.category === 'exception' ? 'error' : 'success', tr('newNotification') + ': ' + tr(item.title || item.type))
+        if (enabled) toast.push(item.category === 'exception' ? 'error' : 'success', tr('newNotification') + ': ' + trMaybe(item.title || item.type))
       }
     } catch { announced.delete(event.resourceId) /* Retry after a later refresh. */ }
   }

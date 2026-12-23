@@ -9,7 +9,8 @@ import PayerSelect from './PayerSelect.vue'
 import ConversionPreview from './ConversionPreview.vue'
 import { useAuthStore } from '../stores/auth'
 import { useWorkspaceStore } from '../stores/workspace'
-import type { BillingCycle, Currency, Expense, ExpenseSplit, Income, IncomeSplit, LedgerKind, SplitMode, Subscription, SubscriptionStatus } from '../api/types'
+import { buildSplits, splitError, splitStrategies, splitValues } from '../api/splitStrategies'
+import type { BillingCycle, Currency, Expense, Income, LedgerKind, SplitMode, Subscription, SubscriptionStatus } from '../api/types'
 import { amountStep, majorToMinor, minorToInput } from '../api/money'
 
 import { fromDateInput, fromDateTimeInput, toDateInput, toDateTimeInput } from '../dateInput'
@@ -56,19 +57,13 @@ const rateValid = ref(true)
 // Keep the original instant when an existing record is saved without an explicit date change.
 const dateTouched = ref(false)
 const rateOptions = computed(() => [{ value: 'automatic', label: tr('automaticRate') }, { value: 'manual', label: tr('manualRate') }])
-const splitOptions = computed(() => [{ value: 'equal', label: tr('splitEqual') }, { value: 'amount', label: tr('splitAmount') }, { value: 'percentage', label: tr('splitPercentage') }])
+const splitOptions = computed(() => Object.entries(splitStrategies).map(([value, strategy]) => ({ value, label: tr(strategy.labelKey) })))
 const cycleOptions = computed(() => [{ value: 'daily', label: tr('daily') }, { value: 'every_n_days', label: tr('everyNDays') }, { value: 'weekly', label: tr('weekly') }, { value: 'every_n_weeks', label: tr('everyNWeeks') }, { value: 'every_n_hours', label: tr('everyNHours') }, { value: 'monthly', label: tr('monthly') }, { value: 'quarterly', label: tr('quarterly') }, { value: 'yearly', label: tr('yearly') }])
 
 const selectedMembers = computed(() => members.value.filter(member => form.participants[member.userId]))
 const amountMinor = computed(() => majorToMinor(form.amount || '0', form.currency))
-const splitValid = computed(() => {
-  if (personal.value) return true; if (!selectedMembers.value.length) return false
-  if (form.splitMode === 'equal') return true
-  const total = selectedMembers.value.reduce((sum, member) => sum + (form.splitMode === 'amount'
-    ? majorToMinor(form.values[member.userId] || '0', form.currency)
-    : Math.round(Number(form.values[member.userId] || 0) * 100)), 0)
-  return form.splitMode === 'amount' ? total === amountMinor.value : total === 10000
-})
+const splitProblem = computed(() => personal.value ? null : splitError(form.splitMode, selectedMembers.value.map(member => member.userId), form.values, amountMinor.value, form.currency, form.payer))
+const splitValid = computed(() => splitProblem.value === null)
 
 function reset() {
   error.value = ''
@@ -94,7 +89,7 @@ watch(() => props.open, async open => {
   if (!personal.value && workspace.currentGroupId !== props.groupId && props.groupId) await workspace.selectGroup(props.groupId)
   if (props.editRecord) loadRecord(props.editRecord)
   else {
-    if (!canExpense.value && canIncome.value) mode.value = 'income'
+    if (!canExpense.value) mode.value = canIncome.value ? 'income' : 'subscription'
     reset()
   }
   await loadCategories()
@@ -114,7 +109,7 @@ function loadRecord(record: Expense | Income | Subscription) {
     mode.value = 'income'
     Object.assign(form, { title: value.title, amount: minorToInput(value.amountMinor, value.currency), currency: value.currency, category: value.category, categoryId: value.categoryId || '', date: toDateInput(value.receivedOn, viewerTimezone()), notes: value.notes, payer: value.earnedBy || auth.record?.id || '', rateMode: value.rateMode || 'automatic', exchangeRate: value.exchangeRate || '', splitMode: value.splitMode || 'equal' })
     form.participants = Object.fromEntries((value.splits || members.value.map(member => ({ userId: member.userId }))).map(split => [split.userId, true]))
-    form.values = Object.fromEntries((value.splits || []).map(split => [split.userId, value.splitMode === 'percentage' ? String((split.percentageBasisPoints || 0) / 100) : minorToInput(split.amountMinor, value.currency)]))
+    form.values = splitValues(value.splitMode || 'equal', value.splits, value.currency)
     return
   }
   if (props.editKind === 'subscription' || ('name' in record)) {
@@ -122,30 +117,25 @@ function loadRecord(record: Expense | Income | Subscription) {
     mode.value = 'subscription'
     Object.assign(form, { title: value.name, amount: minorToInput(value.amountMinor, value.currency), currency: value.currency, category: value.category, categoryId: value.categoryId || '', date: value.billingCycle === 'every_n_hours' ? toDateTimeInput(value.startsOn || value.nextBilling, viewerTimezone()) : toDateInput(value.startsOn || value.nextBilling, viewerTimezone()), notes: value.notes, payer: value.paidBy || auth.record?.id || '', rateMode: value.rateMode || 'automatic', exchangeRate: value.exchangeRate || '', splitMode: value.splitMode || 'equal', billingCycle: value.billingCycle, billingInterval: String(value.billingInterval || 1), status: value.status, revisionScope: value.revisionScope || 'future', effectiveBillingAt: value.effectiveBillingAt || value.nextBilling, endBillingAt: value.endBillingAt || '' })
     form.participants = Object.fromEntries((value.splits || members.value.map(member => ({ userId: member.userId }))).map(split => [split.userId, true]))
-    form.values = Object.fromEntries((value.splits || []).map(split => [split.userId, value.splitMode === 'percentage' ? String((split.percentageBasisPoints || 0) / 100) : minorToInput(split.amountMinor, value.currency)]))
+    form.values = splitValues(value.splitMode || 'equal', value.splits, value.currency)
     return
   }
   const value = record as Expense
   mode.value = 'expense'
   Object.assign(form, { title: value.title, amount: minorToInput(value.amountMinor, value.currency), currency: value.currency, category: value.category, categoryId: value.categoryId || '', date: toDateInput(value.incurredOn, viewerTimezone()), notes: value.notes, payer: value.paidBy || auth.record?.id || '', rateMode: value.rateMode || 'automatic', exchangeRate: value.exchangeRate || '', splitMode: value.splitMode || 'equal' })
   form.participants = Object.fromEntries((value.splits || members.value.map(member => ({ userId: member.userId }))).map(split => [split.userId, true]))
-  form.values = Object.fromEntries((value.splits || []).map(split => [split.userId, value.splitMode === 'percentage' ? String((split.percentageBasisPoints || 0) / 100) : minorToInput(split.amountMinor, value.currency)]))
+  form.values = splitValues(value.splitMode || 'equal', value.splits, value.currency)
 }
 
-function expenseSplits(): ExpenseSplit[] {
-  return selectedMembers.value.map(member => ({
-    userId: member.userId,
-    amountMinor: form.splitMode === 'amount' ? majorToMinor(form.values[member.userId] || '0', form.currency) : 0,
-    percentageBasisPoints: form.splitMode === 'percentage' ? Math.round(Number(form.values[member.userId] || 0) * 100) : undefined,
-  }))
+// Weights typed for one mode mean nothing in another.
+function changeSplitMode(mode: string) {
+  if (mode === form.splitMode) return
+  form.splitMode = mode as SplitMode
+  form.values = {}
 }
 
-function incomeSplits(): IncomeSplit[] {
-  return selectedMembers.value.map(member => ({
-    userId: member.userId,
-    amountMinor: form.splitMode === 'amount' ? majorToMinor(form.values[member.userId] || '0', form.currency) : 0,
-    percentageBasisPoints: form.splitMode === 'percentage' ? Math.round(Number(form.values[member.userId] || 0) * 100) : undefined,
-  }))
+function splits() {
+  return buildSplits(form.splitMode, selectedMembers.value.map(member => member.userId), form.values, form.currency)
 }
 
 async function submit() {
@@ -171,13 +161,13 @@ async function submit() {
   const record = props.editRecord
   let ok = false
   if (mode.value === 'expense') {
-    const input = { ...common, paidBy: form.payer, ...(!record || dateTouched.value ? { incurredOn: occurred } : {}), ...(personal.value ? {} : { splits: expenseSplits() }) }
+    const input = { ...common, paidBy: form.payer, ...(!record || dateTouched.value ? { incurredOn: occurred } : {}), ...(personal.value ? {} : { splits: splits() }) }
     ok = personal.value ? (record && props.editKind === 'expense' ? await workspace.updateExpense(record.id, input) : await workspace.addPersonalExpense(input)) : (record && props.editKind === 'expense' ? await workspace.updateExpense(record.id, input) : await workspace.addExpense(input))
   } else if (mode.value === 'income') {
-    const input = { ...common, earnedBy: form.payer, ...(!record || dateTouched.value ? { receivedOn: occurred } : {}), ...(personal.value ? {} : { splits: incomeSplits() }) }
+    const input = { ...common, earnedBy: form.payer, ...(!record || dateTouched.value ? { receivedOn: occurred } : {}), ...(personal.value ? {} : { splits: splits() }) }
     ok = personal.value ? (record && props.editKind === 'income' ? await workspace.updateIncome(record.id, input) : await workspace.addIncome(input)) : (record && props.editKind === 'income' ? await workspace.updateGroupIncome(record.id, input) : await workspace.addGroupIncome(input))
   } else {
-    const input = { name: common.title, category: common.category, categoryId: common.categoryId, amountMinor: common.amountMinor, currency: common.currency, rateMode: common.rateMode, exchangeRate: common.exchangeRate, paidBy: form.payer, splitMode: common.splitMode, ...(personal.value ? {} : { splits: expenseSplits() }), billingCycle: form.billingCycle, billingInterval: Number(form.billingInterval), ...(!record || dateTouched.value ? { startsOn: occurred } : {}), ...(!record ? { nextBilling: occurred } : {}), status: form.status, notes: common.notes, revisionScope: form.revisionScope, effectiveBillingAt: dateTouched.value ? occurred : (form.effectiveBillingAt || occurred), endBillingAt: form.endBillingAt || undefined }
+    const input = { name: common.title, category: common.category, categoryId: common.categoryId, amountMinor: common.amountMinor, currency: common.currency, rateMode: common.rateMode, exchangeRate: common.exchangeRate, paidBy: form.payer, splitMode: common.splitMode, ...(personal.value ? {} : { splits: splits() }), billingCycle: form.billingCycle, billingInterval: Number(form.billingInterval), ...(!record || dateTouched.value ? { startsOn: occurred } : {}), ...(!record ? { nextBilling: occurred } : {}), status: form.status, notes: common.notes, revisionScope: form.revisionScope, effectiveBillingAt: dateTouched.value ? occurred : (form.effectiveBillingAt || occurred), endBillingAt: form.endBillingAt || undefined }
     ok = record && props.editKind === 'subscription' ? await workspace.updateSubscription(record.id, input) : personal.value ? await workspace.addPersonalSubscription(input) : await workspace.addSubscription(input)
   }
   saving.value = false
@@ -192,6 +182,7 @@ watch(() => form.billingCycle, cycle => {
   if (cycle === 'every_n_hours' && form.date.length === 10) { form.date = `${form.date}T00:00`; dateTouched.value = true }
   if (cycle !== 'every_n_hours' && form.date.length > 10) { form.date = form.date.slice(0, 10); dateTouched.value = true }
 })
+const fieldId = useId()
 </script>
 
 <template>
@@ -228,15 +219,15 @@ watch(() => form.billingCycle, cycle => {
         </div>
       </section>
       <section v-if="!personal" class="ledger-form-section"><div class="ledger-section-heading"><strong>{{ tr('splitMode') }}</strong></div>
-        <BaseCombobox v-model="form.splitMode" :options="splitOptions" :label="tr('splitMode')" :allow-create="false" />
+        <BaseCombobox :model-value="form.splitMode" @update:model-value="changeSplitMode" :options="splitOptions" :label="tr('splitMode')" :allow-create="false" />
         <fieldset class="split-editor">
           <legend>{{ tr('participants') }}</legend>
-          <label v-for="member in members" :key="member.userId" class="split-member">
-            <input v-model="form.participants[member.userId]" type="checkbox">
+          <label :for="`${fieldId}-1-${member.userId}`" v-for="member in members" :key="member.userId" class="split-member">
+            <input :id="`${fieldId}-1-${member.userId}`" v-model="form.participants[member.userId]" type="checkbox">
             <span>{{ member.user?.name || member.user?.email || member.userId }}</span>
-            <input v-if="form.participants[member.userId] && form.splitMode !== 'equal'" v-model="form.values[member.userId]" type="number" min="0" :step="form.splitMode==='percentage' ? '0.01' : amountStep(form.currency)" :aria-label="member.user?.name || member.userId">
+            <input v-if="form.participants[member.userId] && splitStrategies[form.splitMode].hasInput" v-model="form.values[member.userId]" type="number" :min="splitStrategies[form.splitMode].min" :placeholder="splitStrategies[form.splitMode].placeholder" :step="splitStrategies[form.splitMode].step(form.currency)" :aria-label="member.user?.name || member.userId">
           </label>
-          <p :class="splitValid ? 'success' : 'form-error'">{{ splitValid ? tr('splitValid') : tr(form.splitMode==='percentage' ? 'splitInvalidPercentage' : 'splitInvalidAmount') }}</p>
+          <p :class="splitValid ? 'success' : 'form-error'">{{ splitValid ? tr('splitValid') : tr(splitProblem || 'splitValid') }}</p>
         </fieldset>
       </section>
       <section v-if="mode==='subscription'" class="ledger-form-section">
@@ -248,7 +239,7 @@ watch(() => form.billingCycle, cycle => {
           <BaseCombobox v-model="form.status" :options="[{value:'active',label:tr('active')},{value:'paused',label:tr('paused')},{value:'cancelled',label:tr('cancelled')}]" :label="tr('status')" :allow-create="false" />
         </div>
       </section>      <section class="ledger-form-section">
-        <label class="ledger-field"><span>{{ tr('notes') }}</span><textarea v-model="form.notes" rows="3" :placeholder="tr('notes')"></textarea></label>
+        <label :for="`${fieldId}-2`" class="ledger-field"><span>{{ tr('notes') }}</span><textarea :id="`${fieldId}-2`" v-model="form.notes" rows="3" :placeholder="tr('notes')"></textarea></label>
       </section>
       <div class="form-actions ledger-form-actions">
         <button type="button" class="ghost" @click="emit('close')">{{ tr('cancel') }}</button>

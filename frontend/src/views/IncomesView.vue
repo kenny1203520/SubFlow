@@ -22,6 +22,7 @@ import Pagination from '../components/Pagination.vue'
 import PageSizeSelect from '../components/PageSizeSelect.vue'
 import type { Currency, Income, IncomeSplit, SplitMode } from '../api/types'
 import { amountStep, majorToMinor, minorToInput } from '../api/money'
+import { buildSplits, splitError, splitStrategies, splitValues } from '../api/splitStrategies'
 import { useI18n } from '../i18n'
 import { timezoneLabel } from '../timezone'
 import { categoryGlyph, categoryLabel } from '../category'
@@ -73,23 +74,23 @@ const sourceGroup = computed(() => workspace.groups.find(group => group.id === e
 const currency = computed(() => form.currency || workspace.currentGroup?.currency || 'TWD')
 const reportingCurrency = computed(() => sourceGroup.value?.currency || (!personal.value ? workspace.currentGroup?.currency : currency.value) || currency.value)
 const participants = computed(() => workspace.members.filter(member => form.participants[member.userId]))
-const splitTotalMinor = computed(() => participants.value.reduce((sum, member) => sum + (form.splitMode === 'amount' ? majorToMinor(form.values[member.userId] || '0', currency.value) : form.splitMode === 'percentage' ? Math.round(Number(form.values[member.userId] || 0) * 100) : 0), 0))
 const incomeMinor = computed(() => majorToMinor(form.amount || '0', currency.value))
 // A true personal (groupless) expense has no split editor at all (see the
 // v-if below), so form.participants is never populated for one — it must
 // always be considered valid rather than falling into the "needs at least
 // one participant" branch below, or the create/save button stays disabled
 // forever.
-const splitValid = computed(() => personal.value && !editing.value?.groupId ? true : form.splitMode === 'equal' ? participants.value.length > 0 : form.splitMode === 'amount' ? splitTotalMinor.value === incomeMinor.value : splitTotalMinor.value === 10000)
+const splitProblem = computed(() => personal.value && !editing.value?.groupId ? null : splitError(form.splitMode, participants.value.map(member => member.userId), form.values, incomeMinor.value, currency.value, form.earnedBy || auth.record?.id || ''))
+const splitValid = computed(() => splitProblem.value === null)
 watch([currency, reportingCurrency], ([from, to]) => { if (from === to) { form.rateMode = 'automatic'; form.exchangeRate = '' } })
 
 function cancelIncome() { open.value = false; pendingFiles.value = [] }
 function reset() { editingId.value = ''; pendingFiles.value = []; formError.value = ''; rateValid.value = true; receivedOnTouched.value = false; Object.assign(form, { title: '', category: '', categoryId: '', amount: '', currency: workspace.currentGroup?.currency || auth.record?.defaultCurrency || 'TWD', rateMode: 'automatic', exchangeRate: '', earnedBy: auth.record?.id || '', receivedOn: todayInput(viewerTimezone()), notes: '', splitMode: 'equal', participants: {}, values: {} }) }
 async function loadFormCategories() { try { await workspace.loadCategories(personal.value && !editing.value?.groupId ? 'personal' : 'group', editing.value?.groupId || workspace.currentGroupId, 'income') } catch { formError.value = workspace.localizedError || tr('requestFailed') } }
 async function create() { if (!canWrite.value) return; reset(); if (!personal.value) selectableMembers.value.forEach(m => { form.participants[m.userId] = true }); open.value = true; await loadFormCategories() }
-async function edit(item: Income) { if (!canWrite.value) return; reset(); editingId.value = item.id; if (item.groupId && workspace.currentGroupId !== item.groupId) await workspace.selectGroup(item.groupId); const selected = item.splits?.map(split => split.userId) || workspace.members.map(m => m.userId); Object.assign(form, { title: item.title, category: item.category, categoryId: item.categoryId || '', amount: minorToInput(item.amountMinor, item.currency), currency: item.currency || 'TWD', rateMode: item.rateMode || 'automatic', exchangeRate: item.exchangeRate || '', earnedBy: item.earnedBy, receivedOn: toDateInput(item.receivedOn, viewerTimezone()), notes: item.notes, splitMode: item.splitMode || 'equal', participants: Object.fromEntries(selected.map(id => [id, true])), values: Object.fromEntries((item.splits || []).map(split => [split.userId, (item.splitMode === 'percentage' ? (split.percentageBasisPoints || 0) / 100 : minorToInput(split.amountMinor, item.currency)).toString()])) }); open.value = true; await loadFormCategories() }
+async function edit(item: Income) { if (!canWrite.value) return; reset(); editingId.value = item.id; if (item.groupId && workspace.currentGroupId !== item.groupId) await workspace.selectGroup(item.groupId); const selected = item.splits?.map(split => split.userId) || workspace.members.map(m => m.userId); Object.assign(form, { title: item.title, category: item.category, categoryId: item.categoryId || '', amount: minorToInput(item.amountMinor, item.currency), currency: item.currency || 'TWD', rateMode: item.rateMode || 'automatic', exchangeRate: item.exchangeRate || '', earnedBy: item.earnedBy, receivedOn: toDateInput(item.receivedOn, viewerTimezone()), notes: item.notes, splitMode: item.splitMode || 'equal', participants: Object.fromEntries(selected.map(id => [id, true])), values:splitValues(item.splitMode||'equal',item.splits,item.currency) }); open.value = true; await loadFormCategories() }
 async function addCategory(name: string, icon = 'tag') { try { const value = await workspace.createCategory(personal.value && !editing.value?.groupId ? 'personal' : 'group', name, editing.value?.groupId || workspace.currentGroupId, icon, 'income'); form.categoryId = value.id } catch { formError.value = workspace.localizedError || tr('requestFailed') } }
-function canonicalSplits(): IncomeSplit[] { return participants.value.map(member => ({ userId: member.userId, amountMinor: form.splitMode === 'amount' ? majorToMinor(form.values[member.userId] || '0', currency.value) : 0, percentageBasisPoints: form.splitMode === 'percentage' ? Math.round(Number(form.values[member.userId] || 0) * 100) : undefined })) }
+function canonicalSplits(): IncomeSplit[] { return buildSplits(form.splitMode, participants.value.map(member => member.userId), form.values, currency.value) }
 async function submit() {
     if (!splitValid.value || !rateValid.value) return
     const page = listMeta.value.page
@@ -112,6 +113,7 @@ function itemGroup(item: Income) { return workspace.groups.find(group => group.i
 function viewerDate(value: string) { return formatDate(value, { dateStyle: 'medium', timeZone: viewerTimezone() }) }
 function originalTime(item: Income) { const group = itemGroup(item); return group ? tr('originalTimezone', { date: formatDate(item.receivedOn, { dateStyle: 'medium', timeZone: group.timezone }), timezone: timezoneLabel(group.timezone, item.receivedOn) }) : '' }
 onMounted(() => { if (personal.value) void workspace.refreshPersonal() })
+const fieldId = useId()
 </script>
 
 <template>
@@ -186,7 +188,7 @@ onMounted(() => { if (personal.value) void workspace.refreshPersonal() })
                 </div>
                 <section class="ledger-form-section">
                     <div class="ledger-section-heading"><strong>{{ tr('item') }}</strong></div>
-                    <div class="ledger-form-grid"><label class="ledger-wide">{{ tr('item') }}<input v-model="form.title"
+                    <div class="ledger-form-grid"><label :for="`${fieldId}-1`" class="ledger-wide">{{ tr('item') }}<input :id="`${fieldId}-1`" v-model="form.title"
                                 required :placeholder="tr('itemPlaceholder')"></label><div class="semantic-field ledger-wide"><span>{{
                             tr('category') }}</span><CategorySelect v-model="form.categoryId" :categories="workspace.categories"
                                 @create="addCategory"  :id="a11yId + '-field-1'" :label="tr('category')"/>
@@ -194,22 +196,22 @@ onMounted(() => { if (personal.value) void workspace.refreshPersonal() })
                 </section>
                 <section class="ledger-form-section">
                     <div class="ledger-section-heading"><strong>{{ tr('amount') }} · {{ tr('currency') }}</strong></div>
-                    <div class="ledger-form-grid"><label>{{ tr('amount') }}<input v-model="form.amount" type="number"
+                    <div class="ledger-form-grid"><label :for="`${fieldId}-2`">{{ tr('amount') }}<input :id="`${fieldId}-2`" v-model="form.amount" type="number"
                                 min="0" :step="amountStep(form.currency)" required></label><div class="semantic-field"><span>{{ tr('currency') }}</span><CurrencySelect v-model="form.currency" :currencies="workspace.currencies"  :id="a11yId + '-field-2'" :label="tr('currency')"/>
                         </div><div class="semantic-field" v-if="!personal"><span>{{ tr('receivedBy') }}</span><PayerSelect v-model="form.earnedBy" :members="selectableMembers"
                                 :self-id="auth.record?.id"  :id="a11yId + '-field-3'" :label="tr('receivedBy')"/>
-                        </div><label>{{ tr('date') }}<input v-model="form.receivedOn" type="date" required
+                        </div><label :for="`${fieldId}-3`">{{ tr('date') }}<input :id="`${fieldId}-3`" v-model="form.receivedOn" type="date" required
                                 @change="receivedOnTouched = true"></label></div>
                 </section>
                 <section class="ledger-form-section">
                     <div class="ledger-section-heading"><strong>{{ tr('exchangeRate') }}</strong></div>
-                    <div class="ledger-form-grid"><label>{{ tr('exchangeRate') }}<select v-model="form.rateMode"
+                    <div class="ledger-form-grid"><label :for="`${fieldId}-4`">{{ tr('exchangeRate') }}<select :id="`${fieldId}-4`" v-model="form.rateMode"
                                 :disabled="currency === reportingCurrency">
                                 <option value="automatic">{{ tr('automaticRate') }}</option>
                                 <option value="manual">{{ tr('manualRate') }}</option>
-                            </select></label><label
+                            </select></label><label :for="`${fieldId}-5`"
                             v-if="form.rateMode === 'manual' && currency !== reportingCurrency">{{ tr('manualRate')
-                            }}<input v-model="form.exchangeRate" inputmode="decimal" required></label>
+                            }}<input :id="`${fieldId}-5`" v-model="form.exchangeRate" inputmode="decimal" required></label>
                         <div v-else class="ledger-rate-placeholder"></div>
                         <ConversionPreview class="ledger-wide" :from="currency" :to="reportingCurrency"
                             :amount="form.amount" :date="form.receivedOn.slice(0, 10)" :mode="form.rateMode"
@@ -218,26 +220,23 @@ onMounted(() => { if (personal.value) void workspace.refreshPersonal() })
                 </section>
                 <section v-if="!personal || editing?.groupId" class="ledger-form-section">
                     <div class="ledger-section-heading"><strong>{{ tr('splitMode') }}</strong></div>
-                    <label>{{ tr('splitMode') }}<select v-model="form.splitMode">
-                            <option value="equal">{{ tr('splitEqual') }}</option>
-                            <option value="amount">{{ tr('splitAmount') }}</option>
-                            <option value="percentage">{{ tr('splitPercentage') }}</option>
+                    <label :for="`${fieldId}-6`">{{ tr('splitMode') }}<select :id="`${fieldId}-6`" v-model="form.splitMode" @change="form.values={}">
+                            <option v-for="(strategy,mode) in splitStrategies" :key="mode" :value="mode">{{tr(strategy.labelKey)}}</option>
                         </select></label>
                     <fieldset class="split-editor">
-                        <legend>{{ tr('participants') }}</legend><label v-for="member in selectableMembers"
-                            :key="member.userId" class="split-member"><input v-model="form.participants[member.userId]"
+                        <legend>{{ tr('participants') }}</legend><label :for="`${fieldId}-7-${member.userId}`" v-for="member in selectableMembers"
+                            :key="member.userId" class="split-member"><input :id="`${fieldId}-7-${member.userId}`" v-model="form.participants[member.userId]"
                                 type="checkbox"><span>{{ member.user?.name || member.user?.email }}</span><input
-                                v-if="form.participants[member.userId] && form.splitMode !== 'equal'"
-                                v-model="form.values[member.userId]" type="number" min="0"
-                                :step="form.splitMode === 'percentage' ? '0.01' : amountStep(form.currency)"
+                                v-if="form.participants[member.userId] && splitStrategies[form.splitMode].hasInput"
+                                v-model="form.values[member.userId]" type="number" :min="splitStrategies[form.splitMode].min" :placeholder="splitStrategies[form.splitMode].placeholder"
+                                :step="splitStrategies[form.splitMode].step(form.currency)"
                                 :aria-label="member.user?.name"></label>
                         <p :class="splitValid ? 'success' : 'form-error'">
-                            {{ splitValid ? tr('splitValid') : tr(form.splitMode === 'percentage' ?
-                                'splitInvalidPercentage' : 'splitInvalidAmount') }}
+                            {{ splitValid ? tr('splitValid') : tr(splitProblem || 'splitValid') }}
                         </p>
                     </fieldset>
                 </section>
-                <section v-if="!editingId" class="ledger-form-section"><AttachmentDraftField v-model="pendingFiles" :disabled="!workspace.online" :disabled-message="tr('offlineActionDisabled')"/></section><section class="ledger-form-section"><label>{{ tr('notes') }}<textarea v-model="form.notes"
+                <section v-if="!editingId" class="ledger-form-section"><AttachmentDraftField v-model="pendingFiles" :disabled="!workspace.online" :disabled-message="tr('offlineActionDisabled')"/></section><section class="ledger-form-section"><label :for="`${fieldId}-8`">{{ tr('notes') }}<textarea :id="`${fieldId}-8`" v-model="form.notes"
                             rows="3"></textarea></label></section><section v-if="editingId" class="ledger-form-section"><AttachmentPanel target-type="income" :target-id="editingId" :online="workspace.online" :initial-files="pendingFiles" @initial-files-handled="pendingFiles=[]"/></section>
                 <div class="form-actions ledger-form-actions"><button type="button" class="ghost"
                         @click="cancelIncome">{{ tr('cancel') }}</button><button class="primary"
@@ -249,9 +248,9 @@ onMounted(() => { if (personal.value) void workspace.refreshPersonal() })
         <AppDrawer :open="exportDialogOpen" :title="tr('exportLedger')" @close="exportDialogOpen=false">
             <form class="form-card ledger-form" @submit.prevent="exportLedger">
                 <p class="field-help">{{tr('exportSourcesHelp')}}</p>
-                <label class="toggle-line"><input v-model="exportPersonalIncluded" type="checkbox"><span class="toggle-control"></span><span><strong>{{tr('shareLedgerPersonal')}}</strong></span></label>
-                <label class="toggle-line"><input v-model="exportForecastIncluded" type="checkbox"><span class="toggle-control"></span><span><strong>{{tr('exportForecastIncome')}}</strong></span></label>
-                <div class="export-group-list"><button type="button" class="ghost" @click="exportGroupIds=workspace.groups.map(group=>group.id)">{{tr('exportAllGroups')}}</button><label v-for="group in workspace.groups" :key="group.id" class="toggle-line"><input v-model="exportGroupIds" type="checkbox" :value="group.id"><span class="toggle-control"></span><span><strong>{{group.name}}</strong></span></label></div>
+                <label :for="`${fieldId}-9`" class="toggle-line"><input :id="`${fieldId}-9`" v-model="exportPersonalIncluded" type="checkbox"><span class="toggle-control"></span><span><strong>{{tr('shareLedgerPersonal')}}</strong></span></label>
+                <label :for="`${fieldId}-10`" class="toggle-line"><input :id="`${fieldId}-10`" v-model="exportForecastIncluded" type="checkbox"><span class="toggle-control"></span><span><strong>{{tr('exportForecastIncome')}}</strong></span></label>
+                <div class="export-group-list"><button type="button" class="ghost" @click="exportGroupIds=workspace.groups.map(group=>group.id)">{{tr('exportAllGroups')}}</button><label :for="`${fieldId}-11-${group.id}`" v-for="group in workspace.groups" :key="group.id" class="toggle-line"><input :id="`${fieldId}-11-${group.id}`" v-model="exportGroupIds" type="checkbox" :value="group.id"><span class="toggle-control"></span><span><strong>{{group.name}}</strong></span></label></div>
                 <div class="form-actions ledger-form-actions"><button type="button" class="ghost" @click="exportDialogOpen=false">{{tr('cancel')}}</button><button class="primary" :disabled="exporting||!workspace.online||(!exportPersonalIncluded&&!exportGroupIds.length)" type="submit">{{tr('exportLedger')}}</button></div>
             </form>
         </AppDrawer>

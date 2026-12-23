@@ -319,14 +319,15 @@ type EventPublisher interface {
 type Mailer interface {
 	// inviterName is a best-effort display name for domain.Invitation.InvitedBy,
 	// resolved by the caller since Mailer implementations don't have a
-	// UserDirectory of their own; it may be empty.
+	// UserDirectory of their own; it may be empty. The email language comes
+	// from the invitee's stored preference, else domain.RequestLocale(ctx).
 	SendInvitation(ctx context.Context, inv domain.Invitation, group domain.Group, inviterName, url string) error
 	Configured() bool
 }
 
 type NotificationMailer interface {
 	Configured() bool
-	SendNotification(context.Context, string, string, string) error
+	SendNotification(ctx context.Context, recipient, locale, subject, body string) error
 }
 
 type Clock interface{ Now() time.Time }

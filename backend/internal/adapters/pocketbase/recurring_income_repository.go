@@ -224,23 +224,61 @@ func (r *Repository) ListIncomeOccurrences(ctx context.Context, id string, reque
 	}
 	return page(out, request, count), nil
 }
+// repointIncomeTemplate hands an income template's earner and split from one
+// user to another, and reports whether it changed.
+func repointIncomeTemplate(template *domain.Income, from, to string) bool {
+	merged, changed := domain.MergeSplitUser(template.Splits, from, to)
+	template.Splits = merged
+	if template.EarnedBy == from {
+		template.EarnedBy = to
+		changed = true
+	}
+	return changed
+}
+
+// ReassignRecurringIncomeUser rewrites every copy of the template a series
+// holds: its own, each revision's, and each occurrence's.
 func (r *Repository) ReassignRecurringIncomeUser(ctx context.Context, group, from, to string) error {
-	records, err := r.app(ctx).FindRecordsByFilter(CollectionRecurringIncomes, "group={:group}", "", 0, 0, dbx.Params{"group": group})
+	app := r.app(ctx)
+	records, err := app.FindRecordsByFilter(CollectionRecurringIncomes, "group={:group}", "", 0, 0, dbx.Params{"group": group})
 	if err != nil {
 		return err
 	}
 	for _, record := range records {
 		value := recurringIncomeFrom(record)
-		if value.Template.EarnedBy == from {
-			value.Template.EarnedBy = to
-		}
-		for _, split := range value.Template.Splits {
-			if split.UserID == from {
-				split.UserID = to
+		if repointIncomeTemplate(&value.Template, from, to) {
+			if err = r.UpdateRecurringIncome(ctx, value); err != nil {
+				return err
 			}
 		}
-		if err = r.UpdateRecurringIncome(ctx, value); err != nil {
+		params := dbx.Params{"id": record.Id}
+		revisions, err := app.FindRecordsByFilter(CollectionRecurringIncomeRevisions, "recurring_income={:id}", "", 0, 0, params)
+		if err != nil {
 			return err
+		}
+		for _, revision := range revisions {
+			var snapshot domain.RecurringIncomeRevision
+			readJSON(revision, "snapshot", &snapshot)
+			if repointIncomeTemplate(&snapshot.Template, from, to) {
+				setJSON(revision, "snapshot", snapshot)
+				if err = app.Save(revision); err != nil {
+					return err
+				}
+			}
+		}
+		occurrences, err := app.FindRecordsByFilter(CollectionIncomeOccurrences, "recurring_income={:id}", "", 0, 0, params)
+		if err != nil {
+			return err
+		}
+		for _, occurrence := range occurrences {
+			var template domain.Income
+			readJSON(occurrence, "snapshot", &template)
+			if repointIncomeTemplate(&template, from, to) {
+				setJSON(occurrence, "snapshot", template)
+				if err = app.Save(occurrence); err != nil {
+					return err
+				}
+			}
 		}
 	}
 	return nil

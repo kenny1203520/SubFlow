@@ -125,9 +125,12 @@ for (const mode of ['link', 'password', 'accounts'] as const) {
         await outsider.goto(sharePath)
         if (mode === 'password') {
           await expect(outsider.locator('.unlock-card')).toBeVisible()
-          await outsider.getByLabel('Password', { exact: true }).fill('wrong-password')
-          await outsider.locator('.unlock-card button').click()
-          await expect(outsider.locator('.error-state')).toBeVisible()
+          const passwordField = outsider.getByLabel('Password', { exact: true })
+          await passwordField.fill('wrong-password')
+          await outsider.locator('.unlock-card').getByRole('button', { name: 'Open share page', exact: true }).click()
+          // A wrong password keeps the unlock form with a specific, announced error.
+          await expect(outsider.locator('.unlock-card').getByRole('alert')).toHaveText('Incorrect password, or too many attempts. Check the password and try again later.')
+          await expect(passwordField).toHaveAttribute('aria-invalid', 'true')
         } else await expect(outsider.locator('input[autocomplete="current-password"]')).toBeVisible()
         await expect(outsider.locator('.share-attachment-trigger')).toHaveCount(0)
         await expect(outsider.locator('dialog[open]')).toHaveCount(0)

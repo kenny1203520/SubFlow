@@ -1,8 +1,11 @@
 .git
 .gitignore
-.env
+**/.env
+**/.env.*
 **/node_modules
 **/dist
+!backend/internal/web/dist/
+!backend/internal/web/dist/**
 backend/pb_data
 backend/subflow
 backend/subflow.exe
@@ -12,3 +15,9 @@ backend/db
 frontend/test-results
 frontend/playwright-report
 frontend/coverage
+.claude
+.claude-*
+.codex-*
+.codeql
+.test-tmp
+codeql-repo

@@ -77,6 +77,27 @@ function onKeyDown(event: KeyboardEvent) {
     root.value?.querySelector<HTMLElement>('button, [role="combobox"]')?.focus({ preventScroll: true })
   }
 }
+// Arrow keys open a closed dropdown from its trigger, and move focus between
+// the panel's options. A control that runs its own keyboard model (such as a
+// combobox search box) marks the event handled with preventDefault.
+function onTriggerKeyDown(event: KeyboardEvent) {
+  if (open.value || event.defaultPrevented || panel.value?.contains(event.target as Node)) return
+  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return
+  event.preventDefault()
+  open.value = true
+}
+function onPanelKeyDown(event: KeyboardEvent) {
+  if (event.defaultPrevented || !panel.value || props.panelRole === 'dialog') return
+  const options = [...panel.value.querySelectorAll<HTMLElement>('button:not(:disabled), [role="option"]:not([aria-disabled="true"])')]
+  if (!options.length) return
+  const current = options.indexOf(document.activeElement as HTMLElement)
+  const typing = event.target instanceof HTMLInputElement
+  const moves: Record<string, number> = { ArrowDown: Math.min(current + 1, options.length - 1), ArrowUp: Math.max(current - 1, 0), ...(typing ? {} : { Home: 0, End: options.length - 1 }) }
+  const next = moves[event.key]
+  if (next === undefined) return
+  event.preventDefault()
+  options[next]?.focus()
+}
 
 watch(open, value => {
   if (!value) return
@@ -104,10 +125,10 @@ onBeforeUnmount(() => {
 })
 </script>
 <template>
-  <div ref="root" class="base-dropdown">
+  <div ref="root" class="base-dropdown" @keydown="onTriggerKeyDown">
     <slot name="trigger" :open="open" :toggle="toggle" :close="close" />
     <Teleport :to="teleportTarget" :disabled="!useTeleport">
-      <div v-if="open" ref="panel" class="base-dropdown-panel" :class="{ 'base-dropdown-sheet': mobileSheet }" :style="panelStyle" :role="panelRole" :aria-label="panelLabel">
+      <div v-if="open" ref="panel" class="base-dropdown-panel" :class="{ 'base-dropdown-sheet': mobileSheet }" :style="panelStyle" :role="panelRole" :aria-label="panelLabel" @keydown="onPanelKeyDown">
         <slot :close="close" />
       </div>
     </Teleport>

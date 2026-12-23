@@ -167,6 +167,7 @@ func (r *Repository) ReplaceIncomeSplits(ctx context.Context, incomeID string, v
 		record.Set("amount_minor", value.AmountMinor)
 		record.Set("base_amount_minor", value.BaseAmountMinor)
 		record.Set("percentage_bp", value.PercentageBasisPoints)
+		record.Set("shares", value.Shares)
 		if err = app.Save(record); err != nil {
 			return err
 		}
@@ -183,7 +184,7 @@ func (r *Repository) ListIncomeSplits(ctx context.Context, incomeID string) ([]*
 	}
 	result := make([]*domain.IncomeSplit, len(records))
 	for i, record := range records {
-		result[i] = &domain.IncomeSplit{BaseSplit: domain.BaseSplit{ID: record.Id, UserID: record.GetString("user"), AmountMinor: int64(record.GetFloat("amount_minor")), BaseAmountMinor: int64(record.GetFloat("base_amount_minor")), PercentageBasisPoints: int(record.GetFloat("percentage_bp"))}, IncomeID: incomeID}
+		result[i] = &domain.IncomeSplit{BaseSplit: domain.BaseSplit{ID: record.Id, UserID: record.GetString("user"), AmountMinor: int64(record.GetFloat("amount_minor")), BaseAmountMinor: int64(record.GetFloat("base_amount_minor")), PercentageBasisPoints: int(record.GetFloat("percentage_bp")), Shares: int(record.GetFloat("shares"))}, IncomeID: incomeID}
 	}
 	return result, nil
 }
@@ -211,11 +212,17 @@ func (r *Repository) ReassignIncomeUser(ctx context.Context, groupID, fromUserID
 			existing.Set("amount_minor", existing.GetFloat("amount_minor")+record.GetFloat("amount_minor"))
 			existing.Set("base_amount_minor", existing.GetFloat("base_amount_minor")+record.GetFloat("base_amount_minor"))
 			existing.Set("percentage_bp", existing.GetFloat("percentage_bp")+record.GetFloat("percentage_bp"))
+			existing.Set("shares", existing.GetFloat("shares")+record.GetFloat("shares"))
 			if err = app.Save(existing); err != nil {
 				return err
 			}
 			if err = app.Delete(record); err != nil {
 				return err
+			}
+			if existing.GetInt("shares") > domain.MaxSplitShares {
+				if err = fitSplitShares(app, CollectionIncomeSplits, "income", incomeID); err != nil {
+					return err
+				}
 			}
 			continue
 		}

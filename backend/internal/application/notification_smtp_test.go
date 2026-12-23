@@ -11,6 +11,8 @@ import (
 	"testing"
 	"time"
 
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+
 	"subflow/internal/application"
 	"subflow/internal/domain"
 	"subflow/internal/mailer"
@@ -87,6 +89,23 @@ func TestNotificationDeliveryUsesRealSMTPAndAuditsResult(t *testing.T) {
 			if err := f.app.Save(settings); err != nil {
 				t.Fatal(err)
 			}
+			// The owner's stored English preference selects the English template.
+			users, err := f.app.FindCollectionByNameOrId("users")
+			if err != nil {
+				t.Fatal(err)
+			}
+			users.Fields.Add(&core.SelectField{Name: "locale", Values: []string{domain.LocaleZhTW, domain.LocaleEN}, MaxSelect: 1})
+			if err := f.app.Save(users); err != nil {
+				t.Fatal(err)
+			}
+			owner, err := f.app.FindRecordById("users", f.owner)
+			if err != nil {
+				t.Fatal(err)
+			}
+			owner.Set("locale", domain.LocaleEN)
+			if err := f.app.Save(owner); err != nil {
+				t.Fatal(err)
+			}
 			now := time.Date(2026, 10, 22, 12, 0, 0, 0, time.UTC)
 			note := &domain.Notification{UserID: f.owner, Category: domain.NotificationCategorySecurity, Type: "password_changed", EventKey: "smtp-integration", Status: domain.NotificationStatusPending, CreatedAt: now, UpdatedAt: now}
 			if err := f.stores.Notifications.Create(t.Context(), note); err != nil {
@@ -97,7 +116,7 @@ func TestNotificationDeliveryUsesRealSMTPAndAuditsResult(t *testing.T) {
 				t.Fatal(err)
 			}
 			delivery := application.NewNotificationDeliveryService(f.stores.Notifications, f.stores.NotificationEmails, f.stores.Transactions, f.stores.Users, f.service.RecordAudit, &mailer.Native{App: f.app}, func() time.Time { return now })
-			err := delivery.ProcessDue(context.Background())
+			err = delivery.ProcessDue(context.Background())
 			if (err != nil) != reject {
 				t.Fatalf("SMTP outcome: %v", err)
 			}

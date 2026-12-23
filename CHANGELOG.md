@@ -6,6 +6,76 @@
 
 ## [Unreleased]
 
+## [0.2.0-rc.1] - 2026-12-02
+
+### Security
+
+- Locked `system_role`, `placeholder`, `linked_user_id` and password changes on the native users collection, restricted direct account creation to OAuth sign-up, limited account deletion to superusers, and audited native user writes and email verification.
+- Required sign-in for the TLS certificate routes so anonymous requests can no longer write audit rows.
+- Audited rejected PocketBase batch requests (`batch.rejected`) and each users sub-request a failed batch rolled back.
+- Audited every rejected group and system role update, delete and assignment, successful native users creation (`account.created.native`, batched too), and rejected native record writes on other collections (`record.{created,updated,deleted}.native`).
+- Audited successful native record writes on every collection other than users, `audit_logs` included, by collection, record id and field names only.
+- Capped anonymous audit rows at 30 per client IP per minute. The 31st row becomes one `audit.anonymous.suppressed` marker naming the flooded action, and the rest of that minute's anonymous rows are dropped. The flood stays on record but its exact size does not. Requests are never blocked, and signed-in callers and superusers are never limited.
+- Category and notification failure rows now carry a generic reason (`invalid_input`, `conflict`, `forbidden`, `not_found`, `audit_unavailable`, `operation_failed`).
+
+### Added
+
+- Audited failure outcomes for group, member, subscription, expense, registration, setup, admin recovery, invitation and malformed-request paths, and added `invitation.resent`.
+- Audited validation, conflict and not-found failures when creating invitations, group roles, system roles and member or ownership transfers, when updating system roles, and when updating or deleting contacts.
+- Localized invitation and notification emails in zh-TW and English, chosen from the new `users.locale` profile field, and synced the interface language to it.
+- Added a localized 404 page.
+
+### Fixed
+
+- Printed the first-run setup link after the server banner so later startup output no longer hides it, and issued a new one-time link on every start until setup completes, which invalidates the previous link.
+- Showed a retryable error on the admin page when the access check itself fails, separate from the no-permission message.
+- Made the WebKit layout e2e wait for the viewport resize to render before measuring, which removes the intermittent 320px topbar overflow reading.
+- Defined the missing translation keys, type-checked translation keys and localized backend error codes instead of showing raw messages.
+- Fixed zero-decimal currency amounts on ledgers and share pages.
+- Associated every form label with its control, announced errors to assistive technology and used theme tokens for notices in dark mode.
+- Replaced native confirm and prompt dialogs, and guarded settlement, group, subscription, role and profile actions against repeat submits and failed saves.
+
+## [0.2.0-beta.3] - 2026-11-15
+
+### Changed
+
+- Labelled every OAuth sign-in option with its provider name and gave them one button style; Google no longer shows a separate phrase and colours.
+
+### Fixed
+
+- Stopped recording serve errors that happen after a completed upgrade as a failed upgrade; the process now exits for its supervisor to restart instead of locking the next start in maintenance mode.
+- Recovered installations that 0.2.0-beta.1 or beta.2 locked with a failure recorded after completion, such as `backup_failed` for a recovery snapshot that was already gone, and audited the recovery.
+- Kept an ordinary restart that is interrupted during startup from being mistaken for an interrupted upgrade.
+- Prevented a crash when a failed startup released the database while the initial exchange-rate refresh was still running.
+- Classified upgrade problem codes at the source of the failure instead of by words in the error message.
+- Kept upgrade recovery snapshots out of PocketBase backup archives, checked free space before copying, and removed the snapshot once an upgrade succeeds, so scheduled backups no longer multiply disk usage.
+- Refreshed reference exchange rates for every supported currency and base instead of stopping at the first currency SubFlow does not support.
+- Set explicit button types and statically analysable autocomplete values on sign-in, setup, dashboard and share forms.
+- Stopped the maintenance listener from reporting readiness in the moment before it hands the port to the application, so `/api/health` and `/api/ready` only pass once the business API is served.
+
+## [0.2.0-beta.2] - 2026-11-13
+
+### Added
+
+- Added a read-only upgrade preflight, a lightweight status command, and progress and completion messages for startup and manual retries.
+- Added published beta and beta.1 images to the release upgrade rehearsal.
+
+### Fixed
+
+- Preserved the original upgrade failure across restarts and compared prerelease versions according to SemVer.
+- Bounded browser status checks and distinguished confirmed maintenance from network, proxy and response errors.
+
+## [0.2.0-beta.1] - 2026-11-12
+
+### Added
+- Added audited password recovery with an administrator switch and PocketBase password-policy enforcement.
+- Added verified sign-in email changes with security alerts to the previous address.
+- Added PocketBase Email OTP and MFA continuation after password or OIDC sign-in.
+
+### Security
+- Applied CAPTCHA and rate limits to recovery and OTP requests while preserving generic responses for account-existence privacy.
+- Kept reset and email-change tokens in URL fragments and submitted them only in request bodies; audited request, delivery, confirmation, and failure outcomes without storing secrets.
+
 ## [0.2.0-beta] - 2026-10-29
 
 This is the first 0.2.0 beta for broader acceptance testing. See the [beta testing guide](https://github.com/kenny1203520/SubFlow/blob/v0.2.0-beta/docs/releases/0.2.0-beta.md).

@@ -2,6 +2,7 @@ package application
 
 import (
 	"context"
+	"log/slog"
 	"sort"
 	"time"
 
@@ -776,8 +777,7 @@ func (s *Service) BackfillSubscriptionPeriods(ctx context.Context, userID, id st
 		return 0, err
 	}
 	if len(dates) > maxBackfillPeriods {
-		s.audit(ctx, userID, subscription.GroupID, "subscription.backfilled", "subscription", subscription.ID, "failure", encodeAuditSummary(map[string]any{"periods": len(dates), "limit": maxBackfillPeriods}, nil))
-		return 0, domain.ErrInvalid
+		return 0, s.auditedFailureDetails(ctx, userID, subscription.GroupID, "subscription.backfilled", "subscription", subscription.ID, map[string]any{"periods": len(dates), "limit": maxBackfillPeriods}, domain.ErrInvalid)
 	}
 	if len(dates) == 0 {
 		return 0, nil
@@ -798,7 +798,10 @@ func (s *Service) BackfillSubscriptionPeriods(ctx context.Context, userID, id st
 			created++
 		}
 	}
-	s.audit(ctx, userID, subscription.GroupID, "subscription.backfilled", "subscription", subscription.ID, "success", encodeAuditSummary(map[string]any{"created": created, "starts_on": startsOn.Format("2006-01-02"), "through": subscription.NextBilling.Format("2006-01-02")}, nil))
+	if err = s.audit(ctx, userID, subscription.GroupID, "subscription.backfilled", "subscription", subscription.ID, "success", encodeAuditSummary(map[string]any{"created": created, "starts_on": startsOn.Format("2006-01-02"), "through": subscription.NextBilling.Format("2006-01-02")}, nil)); err != nil {
+		slog.ErrorContext(ctx, "backfill success audit could not be persisted after periods committed", "subscription_id", subscription.ID, "created", created, "audit_error", err)
+		return created, err
+	}
 	return created, nil
 }
 

@@ -52,7 +52,7 @@ onBeforeUnmount(() => { request++; if (timer) clearTimeout(timer) })
   <section class="conversion-preview" :class="{ loading, invalid: !valid }" aria-live="polite">
     <div class="conversion-preview-title"><strong>{{ tr('exchangeRate') }}</strong><span>{{ mode === 'manual' ? tr('manualRate') : tr('automaticRate') }}</span></div>
     <p v-if="loading">{{ tr('rateLoading') }}</p>
-    <template v-else-if="failure"><p class="form-error">{{ failure }}</p></template>
+    <template v-else-if="failure"><p class="form-error" role="alert">{{ failure }}</p></template>
     <template v-else-if="valid">
       <strong class="conversion-equation">1 {{ currencyLabel(from, locale) }} = {{ rateText }} {{ currencyLabel(to, locale) }}</strong>
       <p v-if="sameCurrency">{{ tr('sameCurrencyRate') }}</p>
@@ -60,6 +60,6 @@ onBeforeUnmount(() => { request++; if (timer) clearTimeout(timer) })
       <small v-if="mode === 'automatic' && effectiveDate">{{ tr('rateEffectiveDate') }}: {{ formatDate(effectiveDate, { dateStyle: 'medium' }) }}<template v-if="provider"> · {{ tr('rateProvider') }}: {{ provider }}</template><template v-if="stale"> · {{ tr('rateStale') }}</template></small>
       <small v-else-if="mode === 'manual'">{{ tr('rateManualHint') }}</small>
     </template>
-    <p v-else class="form-error">{{ mode === 'manual' ? tr('rateManualInvalid') : tr('rateUnavailable') }}</p>
+    <p v-else class="form-error" role="alert">{{ mode === 'manual' ? tr('rateManualInvalid') : tr('rateUnavailable') }}</p>
   </section>
 </template>

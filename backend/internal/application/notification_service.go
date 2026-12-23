@@ -2,11 +2,17 @@ package application
 
 import (
 	"context"
+	"errors"
+	"log/slog"
 	"time"
 
 	"subflow/internal/domain"
 	"subflow/internal/ports"
 )
+
+// auditFunc matches Service.audit: actor, groupID, action, resource,
+// resourceID, outcome, then an optional summary.
+type auditFunc func(context.Context, string, string, string, string, string, string, ...string) error
 
 // NotificationService owns notification inbox operations. It receives only
 // the ports it uses, keeping inbox behavior independent from invitation and
@@ -15,10 +21,10 @@ type NotificationService struct {
 	repository   ports.NotificationRepository
 	transactions ports.TransactionManager
 	now          func() time.Time
-	audit        func(context.Context, string, string, string, string, string, string) error
+	audit        auditFunc
 }
 
-func NewNotificationService(repository ports.NotificationRepository, transactions ports.TransactionManager, now func() time.Time, audit func(context.Context, string, string, string, string, string, string) error) *NotificationService {
+func NewNotificationService(repository ports.NotificationRepository, transactions ports.TransactionManager, now func() time.Time, audit auditFunc) *NotificationService {
 	if now == nil {
 		now = time.Now
 	}
@@ -55,7 +61,7 @@ func (s *NotificationService) UpdatePreferences(ctx context.Context, userID stri
 		}
 		return nil
 	})
-	return s.auditFailure(ctx, userID, nil, userID, "notification.preferences.updated", err)
+	return s.auditFailure(ctx, userID, nil, "notification_preferences", userID, "notification.preferences.updated", err)
 }
 
 func (s *NotificationService) MarkRead(ctx context.Context, userID, id string) error {
@@ -79,21 +85,7 @@ func (s *NotificationService) MarkRead(ctx context.Context, userID, id string) e
 		}
 		return nil
 	})
-	if err == nil {
-		return nil
-	}
-	// The failure audit must use the outer context; writing it inside the
-	// transaction that just failed would roll the audit row back as well.
-	if s.audit != nil {
-		groupID := ""
-		if note != nil {
-			groupID = note.GroupID
-		}
-		if auditErr := s.audit(ctx, userID, groupID, "notification.read", "notification", id, "failure"); auditErr != nil {
-			return domain.ErrAuditUnavailable
-		}
-	}
-	return err
+	return s.auditFailure(ctx, userID, note, "notification", id, "notification.read", err)
 }
 
 func (s *NotificationService) MarkUnread(ctx context.Context, userID, id string) error {
@@ -115,7 +107,7 @@ func (s *NotificationService) MarkUnread(ctx context.Context, userID, id string)
 		}
 		return nil
 	})
-	return s.auditFailure(ctx, userID, note, id, "notification.unread", err)
+	return s.auditFailure(ctx, userID, note, "notification", id, "notification.unread", err)
 }
 
 func (s *NotificationService) MarkReadAll(ctx context.Context, userID string) error {
@@ -129,7 +121,7 @@ func (s *NotificationService) MarkReadAll(ctx context.Context, userID string) er
 		}
 		return nil
 	})
-	return s.auditFailure(ctx, userID, nil, userID, "notification.read_all", err)
+	return s.auditFailure(ctx, userID, nil, "notification", userID, "notification.read_all", err)
 }
 
 func (s *NotificationService) MarkViewed(ctx context.Context, userID string, ids []string) error {
@@ -143,21 +135,23 @@ func (s *NotificationService) MarkViewed(ctx context.Context, userID string, ids
 		}
 		return nil
 	})
-	return s.auditFailure(ctx, userID, nil, userID, "notification.viewed", err)
+	return s.auditFailure(ctx, userID, nil, "notification", userID, "notification.viewed", err)
 }
 
-func (s *NotificationService) auditFailure(ctx context.Context, userID string, note *domain.Notification, resourceID, action string, err error) error {
-	if err == nil {
-		return nil
+// auditFailure writes the failure row on the outer context, since a row
+// written inside the failed transaction would roll back with it.
+func (s *NotificationService) auditFailure(ctx context.Context, userID string, note *domain.Notification, resource, resourceID, action string, err error) error {
+	if err == nil || s.audit == nil {
+		return err
 	}
-	if s.audit != nil {
-		groupID := ""
-		if note != nil {
-			groupID = note.GroupID
-		}
-		if auditErr := s.audit(ctx, userID, groupID, action, "notification", resourceID, "failure"); auditErr != nil {
-			return domain.ErrAuditUnavailable
-		}
+	groupID := ""
+	if note != nil {
+		groupID = note.GroupID
+	}
+	reason := failureReason(err)
+	if auditErr := s.audit(ctx, userID, groupID, action, resource, resourceID, "failure", encodeAuditSummary(map[string]any{"reason": reason}, nil)); auditErr != nil {
+		slog.ErrorContext(ctx, "failure audit could not be persisted", "action", action, "reason", reason, "audit_error", auditErr)
+		return errors.Join(domain.ErrAuditUnavailable, auditErr, err)
 	}
 	return err
 }

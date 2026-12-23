@@ -2,17 +2,12 @@ package application
 
 import (
 	"context"
-	"errors"
-	"log/slog"
+
 	"subflow/internal/domain"
 )
 
 func (s *Service) CategoryRequestFailure(ctx context.Context, actor, action, id string, cause error) error {
-	if err := s.audit(ctx, actor, "", action, "category", id, "failure", encodeAuditSummary(map[string]any{"reason": "invalid_request"}, nil)); err != nil {
-		slog.Error("category request failure audit could not be persisted", "action", action, "audit_error", err)
-		return errors.Join(domain.ErrAuditUnavailable, err, cause)
-	}
-	return cause
+	return s.auditedFailure(ctx, actor, "", action, "category", id, "invalid_request", cause)
 }
 
 func (s *Service) CreateCategory(ctx context.Context, actor string, value domain.Category) (*domain.Category, error) {
@@ -45,11 +40,7 @@ func (s *Service) mutateCategory(ctx context.Context, actor string, value domain
 		return inner
 	})
 	if err != nil {
-		if auditErr := s.audit(ctx, actor, group, action, "category", value.ID, "failure", encodeAuditSummary(map[string]any{"reason": "category_operation_failed"}, nil)); auditErr != nil {
-			slog.Error("category failure audit could not be persisted", "action", action, "audit_error", auditErr)
-			return nil, errors.Join(domain.ErrAuditUnavailable, auditErr, err)
-		}
-		return nil, err
+		return nil, s.auditedFailure(ctx, actor, group, action, "category", value.ID, failureReason(err), err)
 	}
 	return result, nil
 }

@@ -3,6 +3,8 @@ package main
 import (
 	"strings"
 	"testing"
+
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 func TestSetupStartupNotice(t *testing.T) {
@@ -15,5 +17,26 @@ func TestSetupStartupNotice(t *testing.T) {
 		if !strings.Contains(notice, want) {
 			t.Fatalf("notice missing %q: %q", want, notice)
 		}
+	}
+}
+
+func TestSetupNoticePrintsAfterServerBanner(t *testing.T) {
+	var out strings.Builder
+	event := &core.ServeEvent{StartBannerFunc: func(string) { out.WriteString("Server started\n") }}
+	withSetupNoticeAfterBanner(event, func() string { return "SETUP LINK\n" }, &out)
+	if out.Len() != 0 {
+		t.Fatalf("notice printed before the server banner: %q", out.String())
+	}
+	event.StartBannerFunc("https://localhost")
+	if got := out.String(); got != "Server started\nSETUP LINK\n" {
+		t.Fatalf("notice must follow the banner, got %q", got)
+	}
+}
+
+func TestSetupNoticePrintsImmediatelyWithoutBanner(t *testing.T) {
+	var out strings.Builder
+	withSetupNoticeAfterBanner(&core.ServeEvent{}, func() string { return "SETUP LINK\n" }, &out)
+	if out.String() != "SETUP LINK\n" {
+		t.Fatalf("got %q", out.String())
 	}
 }

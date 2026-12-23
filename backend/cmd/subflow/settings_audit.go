@@ -38,7 +38,7 @@ func registerPocketBaseSettingsAudit(app core.App, encryptionKey string) {
 		}
 		original := event.App
 		defer func() { event.App = original }()
-		ctx := application.WithAuditRequestMeta(event.Request.Context(), application.AuditRequestMeta{IP: event.RealIP(), UserAgent: event.Request.UserAgent()})
+		ctx := auditRequestContext(event.RequestEvent)
 		actorType, actorID, auditActorID := pocketBaseAuditActor(event.RequestEvent)
 
 		if parsed, err := publicurl.Parse(event.NewSettings.Meta.AppURL); err == nil {
@@ -138,7 +138,7 @@ func auditPocketBaseSettingsUpdate(event *core.RequestEvent, encryptionKey strin
 }
 
 func auditPocketBaseTestEmail(event *core.RequestEvent, encryptionKey string) error {
-	ctx := application.WithAuditRequestMeta(event.Request.Context(), application.AuditRequestMeta{IP: event.RealIP(), UserAgent: event.Request.UserAgent()})
+	ctx := auditRequestContext(event)
 	if err := recordPocketBaseTestEmailAudit(ctx, event, encryptionKey, "attempt"); err != nil {
 		return event.InternalServerError("Test email audit could not be written.", err)
 	}
@@ -233,7 +233,7 @@ func recordPocketBaseSettingsFailureAudit(event *core.RequestEvent, encryptionKe
 	if err != nil {
 		return err
 	}
-	ctx := application.WithAuditRequestMeta(event.Request.Context(), application.AuditRequestMeta{IP: event.RealIP(), UserAgent: event.Request.UserAgent()})
+	ctx := auditRequestContext(event)
 	return createSettingsAudit(ctx, event.App, encryptionKey, auditActorID, "failure", string(summary))
 }
 
