@@ -19,6 +19,7 @@ func Migrations(driver, setupURL string, setupLink *string) []Migration {
 		usersCollectionRules(),
 		usersLocale(),
 		splitShares(),
+		importRecords(),
 	}
 }
 

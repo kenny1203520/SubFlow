@@ -1097,32 +1097,11 @@ func (s *Service) createExpense(ctx context.Context, userID string, v domain.Exp
 		v.SplitMode = domain.SplitAmount
 		v.Splits = []*domain.ExpenseSplit{{BaseSplit: domain.BaseSplit{UserID: userID, AmountMinor: v.AmountMinor}}}
 	}
-	if _, err := s.validateCategory(ctx, userID, v.GroupID, v.CategoryID); err != nil {
+	if err := s.priceExpense(ctx, userID, &v); err != nil {
 		return nil, err
-	}
-	baseAmount, rate, rateText, rateDate, err := s.conversion(ctx, v.Currency, v.BaseCurrency, v.AmountMinor, v.RateMode, v.ExchangeRate, v.IncurredOn)
-	if err != nil {
-		return nil, err
-	}
-	v.BaseAmountMinor, v.RateScaled, v.ExchangeRate, v.ExchangeRateDate = baseAmount, rate, rateText, rateDate
-	for i := range v.Splits {
-		v.Splits[i].BaseAmountMinor, err = domain.ConvertMinor(v.Splits[i].AmountMinor, v.Currency, v.BaseCurrency, rate)
-		if err != nil {
-			return nil, err
-		}
-	}
-	v.Splits = domain.CanonicalBaseSplits(v.BaseAmountMinor, v.PaidBy, v.Splits)
-	if !validExpense(&v) {
-		return nil, domain.ErrInvalid
 	}
 	if err := s.Stores.Transactions.Within(ctx, func(tx context.Context) error {
-		if err := s.Stores.Expenses.Create(tx, &v); err != nil {
-			return err
-		}
-		if err := s.Stores.Expenses.ReplaceSplits(tx, v.ID, v.Splits); err != nil {
-			return err
-		}
-		return s.audit(tx, userID, v.GroupID, "expense.created", "expense", v.ID, "success", encodeAuditSummary(map[string]any{"title": v.Title, "amount_minor": v.AmountMinor, "currency": string(v.Currency), "incurred_on": v.IncurredOn.Format("2006-01-02"), "split_mode": v.SplitMode}, nil))
+		return s.persistExpense(tx, userID, &v)
 	}); err != nil {
 		return nil, err
 	}
@@ -1130,6 +1109,43 @@ func (s *Service) createExpense(ctx context.Context, userID string, v domain.Exp
 		v.Splits[i].ExpenseID = v.ID
 	}
 	return &v, nil
+}
+
+// priceExpense checks a new expense whose splits are already allocated and
+// converts it into the ledger currency. It writes no ledger data, so a
+// preview can run it.
+func (s *Service) priceExpense(ctx context.Context, userID string, v *domain.Expense) error {
+	if _, err := s.validateCategory(ctx, userID, v.GroupID, v.CategoryID); err != nil {
+		return err
+	}
+	baseAmount, rate, rateText, rateDate, err := s.conversion(ctx, v.Currency, v.BaseCurrency, v.AmountMinor, v.RateMode, v.ExchangeRate, v.IncurredOn)
+	if err != nil {
+		return err
+	}
+	v.BaseAmountMinor, v.RateScaled, v.ExchangeRate, v.ExchangeRateDate = baseAmount, rate, rateText, rateDate
+	for i := range v.Splits {
+		v.Splits[i].BaseAmountMinor, err = domain.ConvertMinor(v.Splits[i].AmountMinor, v.Currency, v.BaseCurrency, rate)
+		if err != nil {
+			return err
+		}
+	}
+	v.Splits = domain.CanonicalBaseSplits(v.BaseAmountMinor, v.PaidBy, v.Splits)
+	if !validExpense(v) {
+		return domain.ErrInvalid
+	}
+	return nil
+}
+
+// persistExpense stores a priced expense and its success audit row. The
+// caller provides the transaction.
+func (s *Service) persistExpense(tx context.Context, userID string, v *domain.Expense) error {
+	if err := s.Stores.Expenses.Create(tx, v); err != nil {
+		return err
+	}
+	if err := s.Stores.Expenses.ReplaceSplits(tx, v.ID, v.Splits); err != nil {
+		return err
+	}
+	return s.audit(tx, userID, v.GroupID, "expense.created", "expense", v.ID, "success", encodeAuditSummary(map[string]any{"title": v.Title, "amount_minor": v.AmountMinor, "currency": string(v.Currency), "incurred_on": v.IncurredOn.Format("2006-01-02"), "split_mode": v.SplitMode}, nil))
 }
 func (s *Service) ListPersonalExpenses(ctx context.Context, userID string, page ports.PageRequest) (ports.Page[domain.Expense], error) {
 	result, err := s.Stores.Expenses.ListPersonal(ctx, userID, page)

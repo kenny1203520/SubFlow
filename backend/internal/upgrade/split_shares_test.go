@@ -2,6 +2,7 @@ package upgrade
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
@@ -18,8 +19,9 @@ func TestSplitSharesMigrationUpgradesWithoutTouchingDataAndIsIdempotent(t *testi
 	setupLink := ""
 	all := Migrations("pocketbase", "https://localhost:8090", &setupLink)
 	audit := MigrationAudit("pocketbase", "test-only-root-key")
-	previous := all[:len(all)-1]
-	if all[len(all)-1].ID != SplitSharesID {
+	last := slices.IndexFunc(all, func(m Migration) bool { return m.ID == SplitSharesID })
+	previous := all[:last]
+	if last < 0 {
 		t.Fatalf("last migration = %s", all[len(all)-1].ID)
 	}
 	if err := RunMigrations(context.Background(), app, manager, previous, audit); err != nil {

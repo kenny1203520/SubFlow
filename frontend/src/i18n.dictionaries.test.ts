@@ -7,6 +7,7 @@ import { adminExtras, systemPermissionText } from './locales/admin'
 import { upgradeMessages } from './locales/upgrades'
 import { accountSecurityMessages } from './locales/account-security'
 import { auditText } from './locales/audit'
+import { importMessages } from './locales/imports'
 import { incomeAttachmentAudit } from './locales/incomeAttachments'
 import { isTranslationKey, translate } from './i18n'
 
@@ -22,6 +23,7 @@ const pairs: [string, Tree, Tree][] = [
   ['systemPermissions', systemPermissionText['zh-TW'] as unknown as Tree, systemPermissionText.en as unknown as Tree],
   ['upgrades', upgradeMessages['zh-TW'] as Tree, upgradeMessages.en as Tree],
   ['accountSecurity', accountSecurityMessages['zh-TW'] as Tree, accountSecurityMessages.en as Tree],
+  ['imports', importMessages['zh-TW'] as Tree, importMessages.en as Tree],
   ['audit', auditText['zh-TW'] as unknown as Tree, auditText.en as unknown as Tree],
   ['incomeAttachmentAudit', incomeAttachmentAudit['zh-TW'] as unknown as Tree, incomeAttachmentAudit.en as unknown as Tree],
 ]

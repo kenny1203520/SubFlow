@@ -84,7 +84,7 @@ sharePasswordHelp:'Use at least 8 characters. You can show or hide the password 
   sharePasswordIncorrect:'Incorrect password, or too many attempts. Check the password and try again later.',
 
   errorSubscriptionVersionMissing:'No subscription version applies to this period. Check the subscription settings.',
-  errorSubscriptionSplitInvalid:'This period\'s split is invalid. Check the members and split amounts.',
+  errorSubscriptionSplitInvalid:'This period\'s split is invalid. Check the members and split amounts.',errorSubscriptionPostFailed:'Automatic subscription posting failed. Check the subscription’s payer and split.',
 
   inviteEmailPlaceholder:'name@example.com',
 

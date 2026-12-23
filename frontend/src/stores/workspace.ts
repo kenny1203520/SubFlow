@@ -1,3 +1,4 @@
+import type { ImportOptions, ImportPreview, ImportResult } from '../imports/types'
 import { computed, reactive, ref } from 'vue'
 import { defineStore } from 'pinia'
 import { ApiClient, ApiError } from '../api/client'
@@ -1042,6 +1043,20 @@ export const useWorkspaceStore = defineStore('workspace', () => {
 
   async function updateIncome(id: string, input: IncomeInput) { return run(async () => { await withOfflineFallback(async () => { await api.patch<Income>(`/incomes/${id}`, input); }, async () => { personalIncomes.value = personalIncomes.value.map(item => item.id === id ? { ...item, ...input, pendingSync: true } : item); const userId = auth.record?.id; if (userId) await outbox.enqueue({ userId, kind: 'income', op: 'update', scope: 'personal', groupId: '', targetId: id, payload: input }); }); await refreshPersonalLedger(incomeLedgerDate(input.receivedOn)) }) }
   async function deleteIncome(id: string) { return run(async () => { await withOfflineFallback(async () => { await api.delete(`/incomes/${id}`); }, async () => { await localDelete('income', 'personal', '', id); personalIncomes.value = personalIncomes.value.filter(item => item.id !== id); }); await refreshPersonalLedger() }) }
+  function uploadImport<T>(path: string, file: File, options: ImportOptions) {
+    const body = new FormData()
+    body.append('file', file)
+    body.append('options', JSON.stringify(options))
+    return api.upload<T>(path, body, () => {}).then(response => response.data)
+  }
+  function previewImport(groupId: string, file: File, options: ImportOptions) {
+    return uploadImport<ImportPreview>(`/groups/${groupId}/imports/preview`, file, options)
+  }
+  async function commitImport(groupId: string, file: File, options: ImportOptions) {
+    const result = await uploadImport<ImportResult>(`/groups/${groupId}/imports`, file, options)
+    if (currentGroupId.value === groupId) await refreshGroup()
+    return result
+  }
   async function exportLedger(groupId?: string) {
     const path = groupId ? `/groups/${groupId}/export` : '/export/personal'
     const { blob, filename } = await api.getBlob(`${path}?locale=${encodeURIComponent(locale.value)}`)
@@ -1103,7 +1118,7 @@ export const useWorkspaceStore = defineStore('workspace', () => {
     subscriptions, expenses, groupIncomes, groupLedger, settlements, subscriptionsMeta, expensesMeta, settlementsMeta, personalSubscriptionsMeta, personalExpensesMeta, personalIncomesMeta, groupIncomesMeta, groupRoles, ownershipTransfer, memberTransfers, groupAuditLogs, groupAuditMeta, groupPermissions, groupErrors, groupBusy, personalSubscriptions, personalExpenses, personalIncomes, personalLedger, personalSummary, summary, loading, busy, error, localizedError, errorCode, permissionDenied, loadGroups, selectGroup,
     refreshGroup, createGroup, updateGroup, deleteGroup, removeMember, invite, createTempMember, resendInvitation,
     revokeInvitation, acceptInvitation, loadInvitationInbox, acceptPendingInvitation, declinePendingInvitation, loadGroupRoles, createGroupRole, updateGroupRole, deleteGroupRole, assignGroupRole, loadOwnershipTransfer, createOwnershipTransfer, respondOwnershipTransfer, cancelOwnershipTransfer, loadMemberTransfers, createMemberTransfer, respondMemberTransfer, cancelMemberTransfer, loadGroupAuditLogs, addSubscription, backfillSubscription, updateSubscription, deleteSubscription,
-    addExpense, addPersonalExpense, addExpenseForAttachments, updateExpense, deleteExpense, addIncome, addIncomeForAttachments, updateIncome, deleteIncome, addGroupIncome, updateGroupIncome, deleteGroupIncome, addPersonalSubscription, stopSubscription, cancelSubscriptionStop, billingDates, subscriptionPeriods, addSettlement, addSettlementForAttachments, updateSettlement, deleteSettlement, refreshPersonal, refreshPersonalLedger, refreshDashboard, loadCategories, createCategory, updateCategory, archiveCategory, quoteRate, previewGroupCurrency, changeGroupCurrency, retryLast, clear, isForbidden, exportLedger,exportLedgerSources,loadRecurringIncomes,loadIncomeOccurrences,createRecurringIncome,updateRecurringIncome,setRecurringIncomeStatus,confirmIncomeOccurrence,skipIncomeOccurrence,retryIncomeOccurrence,previewRecurringIncomeBackfill,backfillRecurringIncome,
+    addExpense, addPersonalExpense, addExpenseForAttachments, updateExpense, deleteExpense, addIncome, addIncomeForAttachments, updateIncome, deleteIncome, addGroupIncome, updateGroupIncome, deleteGroupIncome, addPersonalSubscription, stopSubscription, cancelSubscriptionStop, billingDates, subscriptionPeriods, addSettlement, addSettlementForAttachments, updateSettlement, deleteSettlement, refreshPersonal, refreshPersonalLedger, refreshDashboard, loadCategories, createCategory, updateCategory, archiveCategory, quoteRate, previewGroupCurrency, changeGroupCurrency, retryLast, clear, isForbidden, previewImport, commitImport, exportLedger,exportLedgerSources,loadRecurringIncomes,loadIncomeOccurrences,createRecurringIncome,updateRecurringIncome,setRecurringIncomeStatus,confirmIncomeOccurrence,skipIncomeOccurrence,retryIncomeOccurrence,previewRecurringIncomeBackfill,backfillRecurringIncome,
     loadExpensesPage, loadPersonalExpensesPage, loadPersonalIncomesPage, loadGroupIncomesPage, loadSubscriptionsPage, loadPersonalSubscriptionsPage, loadSettlementsPage, loadSettlementSuggestions, requestSettlementVoid, refreshGroupLedger,
     online, outboxPending, syncOutbox, hasSyncErrors, pauseForMaintenance, resumeAfterMaintenance,
     onEvent,

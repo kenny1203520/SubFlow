@@ -114,7 +114,7 @@ shareAllRecords:"全部明細",shareBalances:"成員欠款",shareBalanceReceivab
   sharePasswordIncorrect:'密碼不正確，或嘗試次數過多。請確認密碼後稍後再試。', // NOSONAR - localized UI copy, not a credential.
 
   errorSubscriptionVersionMissing:'找不到此期適用的訂閱版本，請檢查訂閱設定。',
-  errorSubscriptionSplitInvalid:'此期的分攤設定無效，請檢查成員與分攤比例。',
+  errorSubscriptionSplitInvalid:'此期的分攤設定無效，請檢查成員與分攤比例。',errorSubscriptionPostFailed:'訂閱自動入帳失敗，請檢查訂閱的付款人與分攤設定。',
 
   inviteEmailPlaceholder:'name@example.com',
 

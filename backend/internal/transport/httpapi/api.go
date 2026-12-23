@@ -238,6 +238,8 @@ func (a *API) RegisterRoutes(e *core.ServeEvent) {
 	e.Router.PATCH("/api/subflow/v1/attachments/{id}", a.renameAttachment).Bind(bind)
 	e.Router.GET("/api/subflow/v1/export/personal", a.exportPersonalLedger).Bind(bind)
 	e.Router.GET("/api/subflow/v1/groups/{groupId}/export", a.exportGroupLedger).Bind(bind)
+	e.Router.POST("/api/subflow/v1/groups/{groupId}/imports/preview", a.previewImport).Bind(bind)
+	e.Router.POST("/api/subflow/v1/groups/{groupId}/imports", a.commitImport).Bind(bind)
 }
 
 func isBusinessWrite(method string) bool {
@@ -377,7 +379,11 @@ func fail(e *core.RequestEvent, err error) error {
 	status := http.StatusInternalServerError
 	code := "internal_error"
 	message := "服務暫時無法處理請求"
+	var rejected *application.ImportError
 	switch {
+	case errors.As(err, &rejected) && !errors.Is(err, domain.ErrAuditUnavailable):
+		status = http.StatusUnprocessableEntity
+		code = importCodePrefix + rejected.Code
 	case func() bool { var validation *application.ShareValidationError; return errors.As(err, &validation) }():
 		status, code, message = http.StatusBadRequest, "invalid_request", "請檢查分享資料欄位"
 	case errors.Is(err, domain.ErrAuditUnavailable):
