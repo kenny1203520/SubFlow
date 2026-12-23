@@ -48,7 +48,9 @@ func ReconcileDurableEvents(ctx context.Context, app core.App, driver, directory
 			}
 		}
 		if err := importEvent(ctx, app, driver, event, encryptionKey); err != nil {
-			return fmt.Errorf("durable upgrade event import failed")
+			// The cause is a database or validation error; the event summary and
+			// the encryption key are not part of it.
+			return fmt.Errorf("durable upgrade event import failed (action=%s): %w", event.Action, err)
 		}
 	}
 	if err := scanner.Err(); err != nil {
