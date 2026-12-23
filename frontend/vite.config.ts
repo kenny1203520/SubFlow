@@ -45,6 +45,7 @@ export default defineConfig(({ command, mode }) => {
         registerType: 'prompt',
         includeAssets: ['favicon.svg', 'favicon.png'],
         manifest: {
+          id: '/',
           name: 'SubFlow 共享財務管理',
           short_name: 'SubFlow',
           description: 'SubFlow 共享財務管理',
