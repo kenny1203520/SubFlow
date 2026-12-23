@@ -3,8 +3,9 @@ package application
 import (
 	"context"
 	"errors"
-	"maps"
 	"fmt"
+	"maps"
+	"slices"
 	"strings"
 	"time"
 
@@ -24,6 +25,8 @@ type Service struct {
 	Cipher   security.SettingsCipher
 	AuditKey []byte
 	ShareKey []byte
+	// ChatKey signs chat link tokens and chat web sessions.
+	ChatKey []byte
 	// CAPTCHA application identity is read from PocketBase's Application
 	// settings, never from a separate CAPTCHA environment setting.
 	CaptchaAppName        string
@@ -33,7 +36,7 @@ type Service struct {
 
 func New(stores adapters.Stores, encryptionKey string) *Service {
 	keys, _ := security.DeriveKeyring(encryptionKey)
-	return &Service{Stores: stores, Now: time.Now, Captcha: captcha.NewVerifier(), Cipher: security.NewSettingsCipher(encryptionKey), AuditKey: keys.Audit, ShareKey: keys.Share}
+	return &Service{Stores: stores, Now: time.Now, Captcha: captcha.NewVerifier(), Cipher: security.NewSettingsCipher(encryptionKey), AuditKey: keys.Audit, ShareKey: keys.Share, ChatKey: keys.Chat}
 }
 
 func (s *Service) role(ctx context.Context, groupID, userID string, ownerOnly bool) error {
@@ -381,6 +384,9 @@ func (s *Service) removeMember(ctx context.Context, userID, groupID, memberID st
 		if deleteErr := s.Stores.Memberships.Delete(tx, groupID, memberID); deleteErr != nil {
 			return deleteErr
 		}
+		if err := s.markRemoved(tx, groupID, memberID); err != nil {
+			return err
+		}
 		return s.audit(tx, userID, groupID, "member.removed", "membership", memberID, "success", encodeAuditSummary(map[string]any{"role": string(role)}, nil))
 	}); err != nil {
 		return err
@@ -412,6 +418,13 @@ func (s *Service) createTempMember(ctx context.Context, userID, groupID, display
 	if err := s.groupPermission(ctx, userID, groupID, "group.members.manage"); err != nil {
 		return nil, err
 	}
+	return s.addPlaceholder(ctx, userID, groupID, displayName)
+}
+
+// addPlaceholder creates a placeholder member for a caller that has already
+// authorised it. An empty actorID records the placeholder as its own creator,
+// for a chat participant joining by their first write.
+func (s *Service) addPlaceholder(ctx context.Context, actorID, groupID, displayName string) (*domain.Membership, error) {
 	displayName = strings.TrimSpace(displayName)
 	if displayName == "" {
 		return nil, domain.ErrInvalid
@@ -426,7 +439,11 @@ func (s *Service) createTempMember(ctx context.Context, userID, groupID, display
 		if createErr = s.Stores.Memberships.Create(tx, membership); createErr != nil {
 			return createErr
 		}
-		return s.audit(tx, userID, groupID, "temp_member.created", "membership", membership.ID, "success", encodeAuditSummary(map[string]any{"name": displayName}, nil))
+		actor := actorID
+		if actor == "" {
+			actor = placeholder.ID
+		}
+		return s.audit(tx, actor, groupID, "temp_member.created", "membership", membership.ID, "success", encodeAuditSummary(map[string]any{"name": displayName}, nil))
 	})
 	if err != nil {
 		return nil, err
@@ -716,6 +733,7 @@ func (s *Service) ListSubscriptions(ctx context.Context, userID, groupID string,
 	}
 	return result, err
 }
+
 // UpdateSubscription writes exactly one failure audit for whatever stops the update;
 // the details map carries anything the refusing step wants recorded.
 func (s *Service) UpdateSubscription(ctx context.Context, userID string, v domain.Subscription) (*domain.Subscription, error) {
@@ -1076,6 +1094,9 @@ func (s *Service) createExpense(ctx context.Context, userID string, v domain.Exp
 			return nil, err
 		}
 		v.BaseCurrency = group.Currency
+		if !slices.Contains(members, v.PaidBy) {
+			return nil, domain.ErrInvalid
+		}
 		if len(v.Splits) == 0 {
 			v.Splits = []*domain.ExpenseSplit{{BaseSplit: domain.BaseSplit{UserID: v.PaidBy, AmountMinor: v.AmountMinor}}}
 			v.SplitMode = domain.SplitAmount
@@ -1174,6 +1195,7 @@ func (s *Service) ListExpenses(ctx context.Context, userID, groupID string, page
 	}
 	return result, nil
 }
+
 // UpdateExpense writes exactly one failure audit for whatever stops the update;
 // the details map carries anything the refusing step wants recorded.
 func (s *Service) UpdateExpense(ctx context.Context, userID string, v domain.Expense) (*domain.Expense, error) {
@@ -1242,6 +1264,10 @@ func (s *Service) updateExpense(ctx context.Context, userID string, current *dom
 			return nil, groupErr
 		}
 		v.BaseCurrency = group.Currency
+		// A payer who has since left may stay; a new one must be a member.
+		if v.PaidBy != current.PaidBy && !slices.Contains(members, v.PaidBy) {
+			return nil, domain.ErrInvalid
+		}
 		if len(v.Splits) == 0 {
 			v.Splits = current.Splits
 		}
@@ -1308,6 +1334,13 @@ func (s *Service) DeleteExpense(ctx context.Context, userID, id string) error {
 	} else if err = s.groupPermission(ctx, userID, v.GroupID, "ledger.expenses.delete"); err != nil {
 		return err
 	}
+	return s.removeExpense(ctx, userID, v)
+}
+
+// removeExpense deletes an expense whose delete authority the caller has
+// already checked. The historical-record and attachment rules apply here.
+func (s *Service) removeExpense(ctx context.Context, userID string, v *domain.Expense) (err error) {
+	id := v.ID
 	historical, historicalErr := s.expenseIsHistorical(ctx, userID, v)
 	if historicalErr != nil {
 		return historicalErr

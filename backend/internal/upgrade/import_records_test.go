@@ -2,6 +2,7 @@ package upgrade
 
 import (
 	"context"
+	"slices"
 	"testing"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
@@ -18,9 +19,11 @@ func TestImportRecordsMigrationUpgradesAndIsIdempotent(t *testing.T) {
 	setupLink := ""
 	all := Migrations("pocketbase", "https://localhost:8090", &setupLink)
 	audit := MigrationAudit("pocketbase", "test-only-root-key")
-	if all[len(all)-1].ID != ImportRecordsID {
-		t.Fatalf("last migration = %s", all[len(all)-1].ID)
+	at := slices.IndexFunc(all, func(m Migration) bool { return m.ID == ImportRecordsID })
+	if at < 0 {
+		t.Fatal("import records migration is not registered")
 	}
+	all = all[:at+1]
 	if err := RunMigrations(context.Background(), app, manager, all[:len(all)-1], audit); err != nil {
 		t.Fatal(err)
 	}

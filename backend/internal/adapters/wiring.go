@@ -34,6 +34,7 @@ type Stores struct {
 	Shares             ports.ShareRepository
 	Contacts           ports.ContactRepository
 	ImportRecords      ports.ImportRecordRepository
+	Chat               ports.ChatRepository
 	Users              ports.UserDirectory
 	Settings           ports.SystemSettingsRepository
 	Transactions       ports.TransactionManager
@@ -55,7 +56,7 @@ func New(driver string, app core.App) (Stores, error) {
 	switch strings.ToLower(strings.TrimSpace(driver)) {
 	case "", "pocketbase":
 		s := pbadapter.NewStores(app)
-		return Stores{Groups: s.Groups, Memberships: s.Memberships, Invitations: s.Invitations, OwnershipTransfers: s.OwnershipTransfers, MemberTransfers: s.MemberTransfers, Notifications: s.Notifications, NotificationEmails: s.NotificationEmails, Subscriptions: s.Subscriptions, Expenses: s.Expenses, Incomes: s.Incomes, RecurringIncomes: s.RecurringIncomes, Settlements: s.Settlements, SettlementReviews: s.SettlementReviews, Attachments: s.Attachments, Categories: s.Categories, ExchangeRates: s.ExchangeRates, Roles: s.Roles, Audits: s.Audits, Shares: s.Shares, Contacts: s.Contacts, ImportRecords: s.ImportRecords, Users: s.Users, Settings: s.Settings, Transactions: s.Transactions, AnonymousAudits: anonymousAuditLimiter(app)}, nil
+		return Stores{Groups: s.Groups, Memberships: s.Memberships, Invitations: s.Invitations, OwnershipTransfers: s.OwnershipTransfers, MemberTransfers: s.MemberTransfers, Notifications: s.Notifications, NotificationEmails: s.NotificationEmails, Subscriptions: s.Subscriptions, Expenses: s.Expenses, Incomes: s.Incomes, RecurringIncomes: s.RecurringIncomes, Settlements: s.Settlements, SettlementReviews: s.SettlementReviews, Attachments: s.Attachments, Categories: s.Categories, ExchangeRates: s.ExchangeRates, Roles: s.Roles, Audits: s.Audits, Shares: s.Shares, Contacts: s.Contacts, ImportRecords: s.ImportRecords, Chat: s.Chat, Users: s.Users, Settings: s.Settings, Transactions: s.Transactions, AnonymousAudits: anonymousAuditLimiter(app)}, nil
 	case "postgres", "mysql":
 		return Stores{}, fmt.Errorf("database adapter %q is not implemented", driver)
 	default:

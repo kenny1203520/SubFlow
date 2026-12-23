@@ -49,12 +49,28 @@ func (s *Service) repointUserReferences(ctx context.Context, groupID, fromUserID
 	if err := s.Stores.Categories.ReassignUser(ctx, groupID, fromUserID, toUserID); err != nil {
 		return err
 	}
+	if s.Stores.Chat != nil {
+		if err := s.Stores.Chat.Reassign(ctx, groupID, fromUserID, toUserID); err != nil {
+			return err
+		}
+	}
 	if removeFromMembership {
 		if err := s.Stores.Memberships.Delete(ctx, groupID, fromUserID); err != nil {
 			return err
 		}
+		if err := s.markRemoved(ctx, groupID, fromUserID); err != nil {
+			return err
+		}
 	}
 	return nil
+}
+
+// markRemoved keeps a removed member out of the group's chats.
+func (s *Service) markRemoved(ctx context.Context, groupID, userID string) error {
+	if s.Stores.Chat == nil {
+		return nil
+	}
+	return s.Stores.Chat.MarkRemoved(ctx, groupID, userID)
 }
 
 // CreateMemberTransfer proposes handing fromUserID's entire group-scoped

@@ -172,6 +172,7 @@ var notificationEmailText = map[string]notificationEmailMessages{
 		fallbackTitle: "Important SubFlow notice",
 		titles: map[string]string{
 			"account_email_changed":        "Email address changed",
+			"chat_identity_linked":         "Chat account linked",
 			"group_invitation":             "Group invitation",
 			"ownership_transfer":           "Ownership transfer request",
 			"member_transfer":              "Member transfer request",
@@ -187,6 +188,7 @@ var notificationEmailText = map[string]notificationEmailMessages{
 		fallbackTitle: "重要的 SubFlow 通知",
 		titles: map[string]string{
 			"account_email_changed":        "電子郵件地址已變更",
+			"chat_identity_linked":         "聊天帳號已連結",
 			"group_invitation":             "群組邀請",
 			"ownership_transfer":           "擁有權轉移請求",
 			"member_transfer":              "成員轉移請求",

@@ -341,7 +341,8 @@ func settlementCounts(value domain.Settlement) bool {
 }
 
 func (p *importPlanner) settlement(row importRow, date time.Time, amount int64, currency domain.Currency) (*domain.Settlement, string) {
-	if !p.permission["ledger.settlements.create"] {
+	// Reading is required too: duplicate detection reveals what the ledger holds.
+	if !p.permission["ledger.settlements.create"] || !p.permission["ledger.settlements.read"] {
 		return nil, "forbidden"
 	}
 	if currency != p.group.Currency {
@@ -373,7 +374,7 @@ func (p *importPlanner) expense(ctx context.Context, row importRow, date time.Ti
 	var warnings []string
 	problem := func(code string) (*domain.Expense, []string, string, error) { return nil, warnings, code, nil }
 	switch {
-	case !p.permission["ledger.expenses.write"]:
+	case !p.permission["ledger.expenses.write"] || !p.permission["ledger.expenses.read"]:
 		return problem("forbidden")
 	case row.title == "":
 		return problem("missing_title")

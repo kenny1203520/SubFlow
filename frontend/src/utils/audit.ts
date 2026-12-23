@@ -1,5 +1,6 @@
 import type { AuditLog } from '../api/types'
 import { auditText } from '../locales/audit'
+import { chatAudit, chatMessages, chatReasonKeys } from '../locales/chat'
 import { incomeAttachmentAudit } from '../locales/incomeAttachments'
 import { formatMoney } from '../api/money'
 
@@ -17,7 +18,12 @@ export function auditPresentation(log: AuditLog, locale: Locale) {
   let action=log.action
   while(action.startsWith('recurring_income.recurring_income.')||action.startsWith('recurring_income.income_occurrence.'))action=action.slice('recurring_income.'.length)
   if(action.startsWith('recurring_income.ledger.'))action='recurring_income.access_denied'
-  return { action: extra.action[action] || text.action[action] || fallback(action), resource: extra.resource[log.resource] || text.resource[log.resource] || fallback(log.resource), outcome: log.outcome === 'success' ? text.success : log.outcome === 'failure' ? text.failure : fallback(log.outcome), actor: log.actorName || text.system }
+  return { action: extra.action[action] || chatAudit[locale].action[action] || text.action[action] || fallback(action), resource: extra.resource[log.resource] || chatAudit[locale].resource[log.resource] || text.resource[log.resource] || fallback(log.resource), outcome: log.outcome === 'success' ? text.success : log.outcome === 'failure' ? text.failure : fallback(log.outcome), actor: log.actorName || text.system }
+}
+
+function chatReason(code: string, locale: Locale) {
+  const key = (chatReasonKeys as Record<string, string>)[code]
+  return key ? (chatMessages[locale] as Record<string, string>)[key] : undefined
 }
 
 export interface AuditChange { field: string; before?: unknown; after?: unknown }
@@ -36,7 +42,7 @@ export function parseAuditSummary(raw?: string): AuditSummary | null {
 }
 
 export function auditFieldLabel(field: string, locale: Locale) {
-  return incomeAttachmentAudit[locale].field[field] || auditText[locale].field[field as keyof typeof auditText[Locale]['field']] || fallback(field)
+  return incomeAttachmentAudit[locale].field[field] || chatAudit[locale].field[field] || auditText[locale].field[field as keyof typeof auditText[Locale]['field']] || fallback(field)
 }
 
 export function auditValueLabel(value: unknown, locale: Locale): string {
@@ -59,7 +65,7 @@ export function auditFieldValue(field: string, value: unknown, siblingFields: Re
   if (value === null || value === undefined || value === '') return auditText[locale].empty
   if (field === 'amount_minor' && typeof value === 'number') return formatMoney(value, String(siblingFields?.currency ?? 'TWD'), locale)
   if (userIDFields.has(field) && typeof value === 'string') return resolveUser(value)
-  if(field==='reason' && typeof value==='string')return incomeAttachmentAudit[locale].reason[value] || value
+  if(field==='reason' && typeof value==='string')return incomeAttachmentAudit[locale].reason[value] || chatReason(value, locale) || value
   if(field==='target_type' && typeof value==='string')return incomeAttachmentAudit[locale].resource[value] || auditText[locale].resource[value] || fallback(value)
   return auditValueLabel(value, locale)
 }

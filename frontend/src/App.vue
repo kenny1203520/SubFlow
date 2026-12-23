@@ -25,6 +25,8 @@ const router = useRouter()
 const route = useRoute()
 const { tr } = useI18n()
 const publicRoute = computed(() => route.meta.public === true)
+// The chat page runs without a login, setup check or workspace.
+const standaloneRoute = computed(() => route.meta.standalone === true)
 const routeError = ref<unknown>()
 const routeRetry = ref(0)
 let hydratedUser = ''
@@ -60,6 +62,8 @@ async function hydrateWorkspace() {
 
 async function bootstrap() {
 	if (bootstrapRunning) return
+	await router.isReady()
+	if (standaloneRoute.value) return
 	bootstrapRunning = true
 	try {
 	await upgrade.start()
@@ -100,7 +104,8 @@ watch(() => route.fullPath, () => { routeError.value = undefined })
 </script>
 
 <template>
-  <div class="app-frame">
+  <RouterView v-if="standaloneRoute" />
+  <div v-else class="app-frame">
     <div class="app-content">
       <PwaUpdatePrompt v-if="!upgrade.blocked" />
       <ToastContainer />

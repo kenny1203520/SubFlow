@@ -17,6 +17,11 @@ describe('router scroll behavior', () => {
     expect(scrollBehavior(route('/dashboard'), route('/dashboard'), null)).toBe(false)
   })
 
+  it('never treats the chat page fragment as a scroll target', () => {
+    const chat = { path: '/chat-web', hash: '#code=x', meta: { standalone: true } } as unknown as RouteLocationNormalized
+    expect(scrollBehavior(chat, route('/'), null)).toEqual({ top: 0 })
+  })
+
   it('starts a new page at the top', () => {
     expect(scrollBehavior(route('/groups'), route('/dashboard'), null)).toEqual({ top: 0 })
   })

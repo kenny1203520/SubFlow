@@ -287,6 +287,12 @@ func (s *CollaborationService) accept(ctx context.Context, userID string, inv *d
 				return err
 			}
 		}
+		// A real invitation is the only way back after a removal.
+		if s.Base.Stores.Chat != nil {
+			if err := s.Base.Stores.Chat.ClearRemoved(tx, inv.GroupID, userID); err != nil {
+				return err
+			}
+		}
 		if inv.TargetPlaceholderID != "" {
 			// Eagerly repoint every historical expense_split/subscription/
 			// settlement reference from the placeholder to this real
