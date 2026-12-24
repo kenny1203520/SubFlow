@@ -1,6 +1,6 @@
 module subflow
 
-go 1.27.3
+go 1.27.5
 
 require (
 	ganigeorgiev.com/pocketbase/dbx v1.13.0
